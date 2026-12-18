@@ -618,6 +618,34 @@ describe('live feed robustness (chart stability)', () => {
     }
   });
 
+  it('requests 4h candles through the proxy with Gecko hour aggregate=4', async () => {
+    clearOhlcvCache();
+    vi.stubGlobal('window', {
+      location: { protocol: 'https:', hostname: 'meme-pine-chart.vercel.app' },
+    });
+    const pepe = POPULAR_MEMECOINS[0];
+    const rows: [number, number, number, number, number, number][] = [];
+    for (let i = 0; i < 24; i++) {
+      rows.push([1700000000 + i * 14400, 1, 1.1, 0.9, 1.05, 50]);
+    }
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true,
+      headers: new Headers({ 'content-type': 'application/json; charset=utf-8' }),
+      json: async () => ({ data: { attributes: { ohlcv_list: rows } } }),
+    } as Response);
+    try {
+      const result = await fetchOHLCV(pepe, '4h');
+      expect(result.isSimulated).toBe(false);
+      const proxyCall = String(fetchMock.mock.calls[0][0]);
+      expect(proxyCall.startsWith('/api/ohlcv?')).toBe(true);
+      const q = new URL(proxyCall, 'https://meme-pine-chart.vercel.app').searchParams;
+      expect(q.get('kind')).toBe('hour');
+      expect(q.get('aggregate')).toBe('4');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('getPopularMemecoins fills tokens silently omitted by the bulk DexScreener response', async () => {
     const pepe = POPULAR_MEMECOINS[0];
     const wif = POPULAR_MEMECOINS[1];

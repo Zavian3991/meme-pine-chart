@@ -1008,7 +1008,7 @@ export async function fetchOHLCV(
 // letting the browser/CDN cache the HTTP request too) avoids burning that
 // quota on every reload / indicator refresh.
 const OHLCV_CACHE_TTL_MS = 60_000;
-const STALE_LIVE_CACHE_TTL_MS = 10 * 60_000;
+const STALE_LIVE_CACHE_TTL_MS = 30 * 60_000;
 const PERSISTED_OHLCV_PREFIX = 'memepine:v1:ohlcv:';
 const ohlcvCache = new Map<string, { at: number; result: OHLCVFetchResult }>();
 const ohlcvInFlight = new Map<string, Promise<OHLCVFetchResult>>();
@@ -1139,7 +1139,7 @@ async function fetchOhlcvJson<T>(
   if (proxyUrl && shouldUseOhlcvProxy()) {
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 8000);
+      const timer = setTimeout(() => controller.abort(), 9500);
       try {
         const res = await fetch(proxyUrl, {
           signal: controller.signal,
