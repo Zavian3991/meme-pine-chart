@@ -158,6 +158,15 @@ export const CONFLUENCE_PRESETS: ConfluencePreset[] = [
       { indicatorId: 'wavetrend-oscillator' },
     ],
   },
+  {
+    id: 'patterns-div',
+    name: 'Patterns + Div',
+    subtitle: 'Auto Chart Patterns v2 + Multi-Divergence (RSI+MFI+OBV)',
+    indicators: [
+      { indicatorId: 'auto-chart-patterns' },
+      { indicatorId: 'multi-divergence-overlay' },
+    ],
+  },
 ];
 
 export function formatRelativeTime(timestampMs: number): string {
