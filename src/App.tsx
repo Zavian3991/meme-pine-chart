@@ -86,18 +86,62 @@ function createDefaultActiveInstances(): ActiveIndicatorInstance[] {
   }));
 }
 
+const VALID_TIMEFRAMES: Timeframe[] = ['1m', '5m', '15m', '30m', '1h', '4h', '1d'];
+
+/**
+ * Resolve known URL deep-link pair/timeframe synchronously before the first
+ * render so the initial OHLCV fetch targets the linked chart directly instead
+ * of fetching the saved/default pair first and burning an extra GeckoTerminal
+ * request.
+ */
+function getInitialPairFromUrl(): TokenPair | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const pairParam = params.get('pair');
+    if (!pairParam) return null;
+    const chainParam = params.get('chain')?.toLowerCase();
+    const localMatch = [...POPULAR_MEMECOINS, ...loadWatchlist()].find(
+      (p) =>
+        (p.pairAddress.toLowerCase() === pairParam.toLowerCase() ||
+          p.baseToken.address.toLowerCase() === pairParam.toLowerCase()) &&
+        (!chainParam || p.chainId.toLowerCase() === chainParam)
+    );
+    return localMatch ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function getInitialTimeframeFromUrl(): Timeframe | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const tfParam = new URLSearchParams(window.location.search).get('tf');
+    return tfParam && VALID_TIMEFRAMES.includes(tfParam as Timeframe)
+      ? (tfParam as Timeframe)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 export const App: React.FC = () => {
   const initialSettings = useMemo(() => loadSettings(), []);
 
   const [popularPairs, setPopularPairs] = useState<TokenPair[]>(POPULAR_MEMECOINS);
   const [selectedPair, setSelectedPair] = useState<TokenPair>(
-    () => initialSettings.selectedPair ?? POPULAR_MEMECOINS[0]
+    () =>
+      getInitialPairFromUrl() ??
+      initialSettings.selectedPair ??
+      POPULAR_MEMECOINS[0]
   );
   const [watchlist, setWatchlist] = useState<TokenPair[]>(() => loadWatchlist());
   const [recentTokens, setRecentTokens] = useState<RecentTokenEntry[]>(() =>
     loadRecentTokens()
   );
-  const [timeframe, setTimeframe] = useState<Timeframe>(initialSettings.timeframe);
+  const [timeframe, setTimeframe] = useState<Timeframe>(
+    () => getInitialTimeframeFromUrl() ?? initialSettings.timeframe
+  );
   const [displayMode, setDisplayMode] = useState<DisplayMode>(initialSettings.displayMode);
   const [isLogScale, setIsLogScale] = useState(false);
 
@@ -112,6 +156,8 @@ export const App: React.FC = () => {
   const loadingMoreRef = useRef(false);
   const activePairTfRef = useRef(`${selectedPair.pairAddress}:${timeframe}`);
   activePairTfRef.current = `${selectedPair.pairAddress}:${timeframe}`;
+  const selectedPairRef = useRef(selectedPair);
+  selectedPairRef.current = selectedPair;
 
   // Indicators state
   const [userIndicators, setUserIndicators] = useState<SavedIndicator[]>(() =>
@@ -217,8 +263,12 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Fetch OHLCV whenever selectedPair or timeframe changes
+  // Fetch OHLCV whenever the selected pool or timeframe changes.
+  // Depends on chain/pool/timeframe (not the whole pair object) so a background
+  // quote/metrics refresh for the same pool does not reload candles or trigger
+  // another history/MTF fetch.
   useEffect(() => {
+    const pair = selectedPairRef.current;
     let cancelled = false;
     let unsubscribeTick: (() => void) | null = null;
 
@@ -227,11 +277,11 @@ export const App: React.FC = () => {
     setHasMoreHistory(false);
     setIsLoadingMoreHistory(false);
     loadingMoreRef.current = false;
-    setLivePrice(selectedPair.priceUsd);
+    setLivePrice(pair.priceUsd);
 
-    void fetchOHLCV(selectedPair, timeframe).then((res) => {
+    void fetchOHLCV(pair, timeframe).then((res) => {
       if (cancelled) return;
-      const effectivePair = res.resolvedPair ?? selectedPair;
+      const effectivePair = res.resolvedPair ?? pair;
       setRawCandles(res.candles);
       setIsSimulated(res.isSimulated);
       setHasMoreHistory(!res.isSimulated && res.candles.length >= 20);
@@ -241,12 +291,11 @@ export const App: React.FC = () => {
       // token metrics so the URL, header and live-tick poller all stay in sync.
       if (
         res.resolvedPair &&
-        res.resolvedPair.pairAddress.toLowerCase() !==
-          selectedPair.pairAddress.toLowerCase()
+        res.resolvedPair.pairAddress.toLowerCase() !== pair.pairAddress.toLowerCase()
       ) {
         const resolved = res.resolvedPair;
         setSelectedPair((prev) =>
-          prev.pairAddress.toLowerCase() === selectedPair.pairAddress.toLowerCase()
+          prev.pairAddress.toLowerCase() === pair.pairAddress.toLowerCase()
             ? resolved
             : prev
         );
@@ -306,7 +355,8 @@ export const App: React.FC = () => {
       cancelled = true;
       if (unsubscribeTick) unsubscribeTick();
     };
-  }, [selectedPair, timeframe]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedPair.chainId, selectedPair.pairAddress, timeframe]);
 
   // Persist active indicators
   useEffect(() => {
@@ -352,7 +402,12 @@ export const App: React.FC = () => {
             (!chainParam || p.chainId.toLowerCase() === chainParam)
         );
         if (localMatch) {
-          setSelectedPair(localMatch);
+          setSelectedPair((prev) =>
+            prev.chainId.toLowerCase() === localMatch.chainId.toLowerCase() &&
+            prev.pairAddress.toLowerCase() === localMatch.pairAddress.toLowerCase()
+              ? prev
+              : localMatch
+          );
         } else {
           searchMemecoins(pairParam)
             .then((hits) => {
@@ -1088,14 +1143,15 @@ export const App: React.FC = () => {
 
   // Feature #2: Live Multi-Timeframe Confluence Strip (5m · 15m · 1h)
   useEffect(() => {
+    const pair = selectedPairRef.current;
     const reqId = ++mtfRequestIdRef.current;
     setMtfLoading(true);
     setMtfConfluence((prev) =>
-      prev && prev.pairAddress.toLowerCase() === selectedPair.pairAddress.toLowerCase()
+      prev && prev.pairAddress.toLowerCase() === pair.pairAddress.toLowerCase()
         ? prev
         : null
     );
-    void computeMtfConfluence(selectedPair)
+    void computeMtfConfluence(pair)
       .then((summary) => {
         if (mtfRequestIdRef.current !== reqId) return;
         setMtfConfluence(summary);
@@ -1108,17 +1164,19 @@ export const App: React.FC = () => {
           setMtfLoading(false);
         }
       });
-  }, [selectedPair]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedPair.chainId, selectedPair.pairAddress]);
 
   // Background RugCheck safety fetch for TopBar safety pill (stale-request guarded)
   useEffect(() => {
+    const pair = selectedPairRef.current;
     let cancelled = false;
     setRugCheck((prev) =>
-      prev && prev.mint.toLowerCase() === selectedPair.baseToken.address.toLowerCase()
+      prev && prev.mint.toLowerCase() === pair.baseToken.address.toLowerCase()
         ? prev
         : null
     );
-    void fetchRugCheck(selectedPair).then((summary) => {
+    void fetchRugCheck(pair).then((summary) => {
       if (!cancelled) {
         setRugCheck(summary);
       }
@@ -1126,7 +1184,8 @@ export const App: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [selectedPair]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedPair.chainId, selectedPair.baseToken.address]);
 
   const activeIndicatorIds = useMemo(
     () => activeInstances.map((i) => i.indicatorId),

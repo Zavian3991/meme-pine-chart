@@ -973,10 +973,26 @@ export async function fetchOHLCV(
       if (!result.isSimulated) {
         const at = Date.now();
         ohlcvCache.set(cacheKey, { at, result });
+        persistLiveOhlcv(cacheKey, at, result);
         if (result.resolvedPair) {
           const resolvedKey = `${result.resolvedPair.chainId.toLowerCase()}:${result.resolvedPair.pairAddress.toLowerCase()}:${timeframe}`;
           ohlcvCache.set(resolvedKey, { at, result });
+          persistLiveOhlcv(resolvedKey, at, result);
         }
+        return result;
+      }
+      // Live fetch failed (rate limit / transient network / CORS). Instead of
+      // showing fabricated candles, reuse the last known real candles for this
+      // pool if we have them from the recent past (in memory, or persisted in
+      // sessionStorage from before a page reload).
+      let previous: { at: number; result: OHLCVFetchResult } | undefined =
+        ohlcvCache.get(cacheKey);
+      if (!previous) {
+        previous = readPersistedLiveOhlcv(cacheKey) ?? undefined;
+        if (previous) ohlcvCache.set(cacheKey, previous);
+      }
+      if (previous && Date.now() - previous.at < STALE_LIVE_CACHE_TTL_MS) {
+        return { ...previous.result, isStale: true };
       }
       return result;
     })
@@ -987,9 +1003,76 @@ export async function fetchOHLCV(
   return task;
 }
 
-const OHLCV_CACHE_TTL_MS = 15_000;
+// GeckoTerminal returns Cache-Control: public, max-age=30, s-maxage=60 and its
+// public API allows ~30 requests/min per IP. Keeping live results for 60s (and
+// letting the browser/CDN cache the HTTP request too) avoids burning that
+// quota on every reload / indicator refresh.
+const OHLCV_CACHE_TTL_MS = 60_000;
+const STALE_LIVE_CACHE_TTL_MS = 10 * 60_000;
+const PERSISTED_OHLCV_PREFIX = 'memepine:v1:ohlcv:';
 const ohlcvCache = new Map<string, { at: number; result: OHLCVFetchResult }>();
 const ohlcvInFlight = new Map<string, Promise<OHLCVFetchResult>>();
+
+/**
+ * Persist the most recent real candles per pool/timeframe in sessionStorage so
+ * a page reload during a GeckoTerminal rate-limit window can still show real
+ * recent candles instead of simulated ones. Best-effort (quota/private mode safe).
+ */
+function persistLiveOhlcv(
+  cacheKey: string,
+  at: number,
+  result: OHLCVFetchResult
+): void {
+  if (typeof sessionStorage === 'undefined') return;
+  try {
+    sessionStorage.setItem(
+      `${PERSISTED_OHLCV_PREFIX}${cacheKey}`,
+      JSON.stringify({
+        at,
+        candles: result.candles,
+        resolvedPair: result.resolvedPair,
+      })
+    );
+  } catch {
+    // Ignore storage quota / privacy mode failures
+  }
+}
+
+function readPersistedLiveOhlcv(
+  cacheKey: string
+): { at: number; result: OHLCVFetchResult } | null {
+  if (typeof sessionStorage === 'undefined') return null;
+  try {
+    const raw = sessionStorage.getItem(`${PERSISTED_OHLCV_PREFIX}${cacheKey}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      at?: number;
+      candles?: OHLCVCandle[];
+      resolvedPair?: TokenPair;
+    };
+    if (
+      !parsed ||
+      !Number.isFinite(parsed.at) ||
+      !Array.isArray(parsed.candles) ||
+      parsed.candles.length < 10
+    ) {
+      return null;
+    }
+    const at = parsed.at as number;
+    if (Date.now() - at >= STALE_LIVE_CACHE_TTL_MS) return null;
+    return {
+      at,
+      result: {
+        candles: parsed.candles,
+        isSimulated: false,
+        source: 'geckoterminal',
+        resolvedPair: parsed.resolvedPair,
+      },
+    };
+  } catch {
+    return null;
+  }
+}
 
 const RESOLVED_POOL_CACHE_TTL_MS = 30_000;
 const resolvedPoolCache = new Map<string, { at: number; candidates: TokenPair[] }>();
@@ -1012,6 +1095,70 @@ type PoolFetchOutcome =
   | { ok: true; candles: OHLCVCandle[] }
   | { ok: false; reason: 'not_found' | 'rate_limited' | 'error' };
 
+/**
+ * On the deployed HTTPS site, route OHLCV through our same-origin `/api/ohlcv`
+ * proxy (Vercel Function) so requests are edge-cached across visitors and are
+ * not subject to each visitor's IP GeckoTerminal rate-limit bucket. Local dev
+ * and tests hit GeckoTerminal directly; if the proxy is missing/failing we
+ * transparently fall back to the direct GeckoTerminal URL.
+ */
+function shouldUseOhlcvProxy(): boolean {
+  if (typeof window === 'undefined' || !window.location) return false;
+  return (
+    window.location.protocol === 'https:' &&
+    window.location.hostname !== 'localhost' &&
+    window.location.hostname !== '127.0.0.1'
+  );
+}
+
+function buildOhlcvProxyUrl(options: {
+  network: string;
+  pairAddress: string;
+  tfPath: string;
+  aggregate: number;
+  limit: number;
+  beforeTimestamp?: number;
+}): string {
+  const search = new URLSearchParams({
+    network: options.network,
+    pool: options.pairAddress,
+    kind: options.tfPath,
+    aggregate: String(options.aggregate),
+    limit: String(options.limit),
+  });
+  if (options.beforeTimestamp !== undefined) {
+    search.set('before', String(options.beforeTimestamp));
+  }
+  return `/api/ohlcv?${search.toString()}`;
+}
+
+async function fetchOhlcvJson<T>(
+  directUrl: string,
+  proxyUrl: string | null
+): Promise<T> {
+  if (proxyUrl && shouldUseOhlcvProxy()) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
+      try {
+        const res = await fetch(proxyUrl, {
+          signal: controller.signal,
+          headers: { Accept: 'application/json' },
+        });
+        const contentType = res.headers?.get?.('content-type') ?? '';
+        if (res.ok && contentType.includes('application/json')) {
+          return (await res.json()) as T;
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch {
+      // Proxy unavailable / timed out -> try direct GeckoTerminal below.
+    }
+  }
+  return fetchJsonWithTimeout<T>(directUrl, 8000);
+}
+
 async function fetchPoolOHLCV(
   network: string,
   pairAddress: string,
@@ -1021,12 +1168,23 @@ async function fetchPoolOHLCV(
   const url = `${GECKOTERMINAL_BASE}/networks/${network}/pools/${encodeURIComponent(
     pairAddress
   )}/ohlcv/${tfPath}?aggregate=${aggregate}&limit=1000&currency=usd`;
+  const proxyUrl = buildOhlcvProxyUrl({
+    network,
+    pairAddress,
+    tfPath,
+    aggregate,
+    limit: 1000,
+  });
 
   // Retry rate-limits / transient 5xx with short backoff before ever falling back to
   // simulated candles (a simulated chart on a real token looks "all over the place").
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      const json = await fetchJsonWithTimeout<GeckoOHLCVResponse>(url, 8000, true);
+      // Leave HTTP caching enabled: GeckoTerminal sends Cache-Control:
+      // max-age=30, s-maxage=60, so the browser / Cloudflare edge can serve
+      // repeat loads without counting against the per-IP rate limit.
+      // (Previously `cache: 'no-store'` bypassed this and triggered 429s.)
+      const json = await fetchOhlcvJson<GeckoOHLCVResponse>(url, proxyUrl);
       const parsed = parseGeckoOHLCVList(json.data?.attributes?.ohlcv_list);
       const candles = resampleSeconds ? resampleOHLCV(parsed, resampleSeconds) : parsed;
       if (candles.length >= 10) {
@@ -1040,11 +1198,24 @@ async function fetchPoolOHLCV(
         return { ok: false, reason: 'not_found' };
       }
       if (isRetryableHttpError(err)) {
-        if (attempt < 2) {
+        // A 429 response usually means the minute quota is spent; only retry
+        // once so we don't multiply the request storm against the limit.
+        const maxAttempts = /^HTTP 429/.test(msg) ? 2 : 3;
+        if (attempt < maxAttempts - 1) {
           await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
           continue;
         }
         return { ok: false, reason: /^HTTP 429/.test(msg) ? 'rate_limited' : 'error' };
+      }
+      // GeckoTerminal's 429 responses omit CORS headers, so the browser hides
+      // the status and fetch rejects with a generic network/CORS error. Retry
+      // briefly in case the edge serves a cached copy on the next attempt.
+      if (
+        /Failed to fetch|NetworkError|Load failed|ERR_FAILED/i.test(msg) &&
+        attempt < 2
+      ) {
+        await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
+        continue;
       }
       return { ok: false, reason: 'error' };
     }
@@ -1190,8 +1361,16 @@ export async function fetchOlderOHLCV(
     )}/ohlcv/${tfPath}?aggregate=${aggregate}&limit=1000&before_timestamp=${Math.floor(
       beforeTimestamp
     )}&currency=usd`;
+    const proxyUrl = buildOhlcvProxyUrl({
+      network,
+      pairAddress: pair.pairAddress,
+      tfPath,
+      aggregate,
+      limit: 1000,
+      beforeTimestamp: Math.floor(beforeTimestamp),
+    });
 
-    const json = await fetchJsonWithTimeout<GeckoOHLCVResponse>(url, 8000);
+    const json = await fetchOhlcvJson<GeckoOHLCVResponse>(url, proxyUrl);
     const parsed = parseGeckoOHLCVList(
       json.data?.attributes?.ohlcv_list,
       beforeTimestamp

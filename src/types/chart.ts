@@ -63,4 +63,9 @@ export interface OHLCVFetchResult {
    * instead loaded from this resolved live pool for the same token.
    */
   resolvedPair?: TokenPair;
+  /**
+   * True when live OHLCV could not be refreshed but recent real candles for
+   * this pool were reused instead of falling back to simulated candles.
+   */
+  isStale?: boolean;
 }

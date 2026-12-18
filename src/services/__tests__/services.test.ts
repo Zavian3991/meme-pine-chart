@@ -485,6 +485,139 @@ describe('live feed robustness (chart stability)', () => {
     expect(urls.some((u) => u.includes('/pools/DEADpool'))).toBe(true);
   });
 
+  it('reuses recent real candles (not simulated) when a refresh fails, and allows HTTP caching of Gecko OHLCV', async () => {
+    clearOhlcvCache();
+    const pepe = POPULAR_MEMECOINS[0];
+    const rows: [number, number, number, number, number, number][] = [];
+    for (let i = 0; i < 24; i++) {
+      rows.push([1700000000 + i * 300, 1, 1.1, 0.9, 1.05, 50]);
+    }
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ data: { attributes: { ohlcv_list: rows } } }),
+      } as Response)
+      .mockResolvedValue({ ok: false, status: 429 } as Response);
+
+    const first = await fetchOHLCV(pepe, '5m');
+    expect(first.isSimulated).toBe(false);
+    expect(first.isStale).toBeUndefined();
+    const init = fetchMock.mock.calls[0][1] as RequestInit | undefined;
+    expect(init?.cache).toBeUndefined();
+
+    // Past the 60s freshness window, live refresh is rate-limited
+    nowSpy.mockReturnValue(1_700_000_000_000 + 61_000);
+    const second = await fetchOHLCV(pepe, '5m');
+    expect(second.isSimulated).toBe(false);
+    expect(second.isStale).toBe(true);
+    expect(second.candles).toEqual(first.candles);
+    // 1 successful load, then 1 initial 429 + 1 retry on refresh
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('restores persisted real candles after a reload when GeckoTerminal is rate-limited', async () => {
+    clearOhlcvCache();
+    const store = new Map<string, string>();
+    vi.stubGlobal('sessionStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+      clear: () => store.clear(),
+    });
+    const pepe = POPULAR_MEMECOINS[0];
+    const rows: [number, number, number, number, number, number][] = [];
+    for (let i = 0; i < 24; i++) {
+      rows.push([1700000000 + i * 900, 1, 1.1, 0.9, 1.05, 50]);
+    }
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ data: { attributes: { ohlcv_list: rows } } }),
+      } as Response)
+      .mockResolvedValue({ ok: false, status: 429 } as Response);
+
+    try {
+      const first = await fetchOHLCV(pepe, '15m');
+      expect(first.isSimulated).toBe(false);
+      expect(store.size).toBeGreaterThan(0);
+
+      // Simulate a full page reload: in-memory cache gone, sessionStorage survives.
+      clearOhlcvCache();
+      nowSpy.mockReturnValue(1_700_000_000_000 + 61_000);
+      const second = await fetchOHLCV(pepe, '15m');
+      expect(second.isSimulated).toBe(false);
+      expect(second.isStale).toBe(true);
+      expect(second.candles).toEqual(first.candles);
+      expect(second.source).toBe('geckoterminal');
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('uses the same-origin OHLCV proxy on deployed HTTPS hosts and falls back to direct Gecko if the proxy fails', async () => {
+    clearOhlcvCache();
+    vi.stubGlobal('window', {
+      location: { protocol: 'https:', hostname: 'meme-pine-chart.vercel.app' },
+    });
+    const pepe = POPULAR_MEMECOINS[0];
+    const rows: [number, number, number, number, number, number][] = [];
+    for (let i = 0; i < 24; i++) {
+      rows.push([1700000000 + i * 900, 1, 1.1, 0.9, 1.05, 50]);
+    }
+    let proxyPhase = 1;
+    const okJson = () =>
+      ({
+        ok: true,
+        headers: new Headers({ 'content-type': 'application/json; charset=utf-8' }),
+        json: async () => ({ data: { attributes: { ohlcv_list: rows } } }),
+      }) as Response;
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.startsWith('/api/ohlcv?')) {
+        if (proxyPhase === 1) return okJson();
+        return {
+          ok: false,
+          status: 404,
+          headers: new Headers({ 'content-type': 'text/html' }),
+        } as Response;
+      }
+      if (url.includes(`/pools/${pepe.pairAddress}/ohlcv/`)) return okJson();
+      throw new Error(`unexpected fetch ${url}`);
+    });
+
+    try {
+      const first = await fetchOHLCV(pepe, '15m');
+      expect(first.isSimulated).toBe(false);
+      expect(first.candles).toHaveLength(24);
+      const proxyCall = String(fetchMock.mock.calls[0][0]);
+      expect(proxyCall.startsWith('/api/ohlcv?')).toBe(true);
+      const q = new URL(proxyCall, 'https://meme-pine-chart.vercel.app').searchParams;
+      expect(q.get('network')).toBe('eth');
+      expect(q.get('pool')).toBe(pepe.pairAddress);
+      expect(q.get('kind')).toBe('minute');
+      expect(q.get('aggregate')).toBe('15');
+      expect(q.get('limit')).toBe('1000');
+
+      // If the function is missing (404 HTML), the client hits GeckoTerminal directly.
+      clearOhlcvCache();
+      proxyPhase = 2;
+      const second = await fetchOHLCV(pepe, '15m');
+      expect(second.isSimulated).toBe(false);
+      expect(second.candles).toHaveLength(24);
+      expect(String(fetchMock.mock.calls[1][0]).startsWith('/api/ohlcv?')).toBe(true);
+      expect(String(fetchMock.mock.calls[2][0])).toContain(
+        'api.geckoterminal.com/api/v2/networks/eth/pools/'
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('getPopularMemecoins fills tokens silently omitted by the bulk DexScreener response', async () => {
     const pepe = POPULAR_MEMECOINS[0];
     const wif = POPULAR_MEMECOINS[1];
