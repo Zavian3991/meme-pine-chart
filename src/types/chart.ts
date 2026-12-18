@@ -58,4 +58,9 @@ export interface OHLCVFetchResult {
   /** True when live API failed/rate-limited and realistic simulated candles are served. */
   isSimulated: boolean;
   source: 'geckoterminal' | 'simulated';
+  /**
+   * Set when the requested pool address was dead/unknown and the candles were
+   * instead loaded from this resolved live pool for the same token.
+   */
+  resolvedPair?: TokenPair;
 }

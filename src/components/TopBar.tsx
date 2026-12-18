@@ -430,6 +430,15 @@ export const TopBar: React.FC<TopBarProps> = React.memo(({
               >
                 {formatPercent(selectedPair.priceChange24h)}
               </span>
+              {!isLoadingCandles && isSimulated && (
+                <span
+                  data-testid="topbar-sim-badge"
+                  title="Simulated demo candles — live DEX OHLCV unavailable for this pool/timeframe"
+                  className="font-mono-num text-[9px] md:text-[10px] font-bold px-1 md:px-1.5 py-0.5 rounded leading-none shrink-0 bg-amber-500/15 text-amber-300 border border-amber-500/40"
+                >
+                  SIM
+                </span>
+              )}
               <ChevronDown className="w-3.5 h-3.5 text-slate-500 group-hover:text-slate-300 shrink-0" />
             </button>
 

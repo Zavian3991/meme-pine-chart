@@ -45,49 +45,49 @@ export const POPULAR_MEMECOINS: TokenPair[] = [
       symbol: 'PEPE',
     },
     quoteToken: { symbol: 'WETH' },
-    priceUsd: 0.00001245,
-    fdv: 5238000000,
-    marketCap: 5238000000,
-    priceChange24h: 8.42,
-    liquidityUsd: 48200000,
-    volume24h: 312000000,
-    logoUrl: 'https://assets.coingecko.com/coins/images/29850/small/pepe-token.jpeg',
+    priceUsd: 0.000003805,
+    fdv: 1574433834,
+    marketCap: 1574433834,
+    priceChange24h: -2.84,
+    liquidityUsd: 22771985.51,
+    volume24h: 1259509.09,
+    logoUrl: 'https://cdn.dexscreener.com/cms/images/ae001139fa1fcd24f8421d82caf72d8e06fabafab33b089c5d2e6d18039354e7?width=800&height=800&quality=95&format=auto',
   },
   {
     chainId: 'solana',
     dexId: 'raydium',
-    pairAddress: 'EP2ib6dYdEeqD8MfE2ezHCxX3kP3K2eLKbdJH3cGe42n',
+    pairAddress: 'EP2ib6dYdEeqD8MfE2ezHCxX3kP3K2eLKkirfPm5eyMx',
     baseToken: {
       address: 'EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm',
       name: 'dogwifhat',
       symbol: 'WIF',
     },
     quoteToken: { symbol: 'SOL' },
-    priceUsd: 1.84,
-    fdv: 1838000000,
-    marketCap: 1838000000,
-    priceChange24h: 12.65,
-    liquidityUsd: 26500000,
-    volume24h: 189000000,
-    logoUrl: 'https://assets.coingecko.com/coins/images/33566/small/dogwifhat.jpg',
+    priceUsd: 0.1159,
+    fdv: 115841583,
+    marketCap: 115841583,
+    priceChange24h: -1.46,
+    liquidityUsd: 3283966.16,
+    volume24h: 74431.55,
+    logoUrl: 'https://cdn.dexscreener.com/cms/images/c3788335fe7010d9c32ede4f211118f4a703e0b47fee61cd503c33cc9cde242a?width=800&height=800&quality=95&format=auto',
   },
   {
     chainId: 'solana',
-    dexId: 'raydium',
-    pairAddress: '8QaXeHBrShJTdtN1rWHbp3pDT75e1cW1fA7jT3r8d48b',
+    dexId: 'orca',
+    pairAddress: '5zpyutJu9ee6jFymDGoK7F6S5Kczqtc9FomP3ueKuyA9',
     baseToken: {
       address: 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263',
       name: 'Bonk',
       symbol: 'BONK',
     },
     quoteToken: { symbol: 'SOL' },
-    priceUsd: 0.0000289,
-    fdv: 2560000000,
-    marketCap: 2150000000,
-    priceChange24h: 5.18,
-    liquidityUsd: 19400000,
-    volume24h: 145000000,
-    logoUrl: 'https://assets.coingecko.com/coins/images/28600/small/bonk.jpg',
+    priceUsd: 0.000001963,
+    fdv: 174502840,
+    marketCap: 172797637,
+    priceChange24h: -0.48,
+    liquidityUsd: 206070.03,
+    volume24h: 197006.10,
+    logoUrl: 'https://cdn.dexscreener.com/cms/images/ba03c0370670d176dc33bbd212eb023337a460ad7edfa053ca96ae22f31c3dcf?width=800&height=800&quality=95&format=auto',
   },
   {
     chainId: 'solana',
@@ -99,13 +99,13 @@ export const POPULAR_MEMECOINS: TokenPair[] = [
       symbol: 'POPCAT',
     },
     quoteToken: { symbol: 'SOL' },
-    priceUsd: 0.942,
-    fdv: 923000000,
-    marketCap: 923000000,
-    priceChange24h: 16.34,
-    liquidityUsd: 17800000,
-    volume24h: 128000000,
-    logoUrl: 'https://assets.coingecko.com/coins/images/33760/small/image.jpg',
+    priceUsd: 0.02461,
+    fdv: 24119271,
+    marketCap: 24119271,
+    priceChange24h: 0.21,
+    liquidityUsd: 1962854.36,
+    volume24h: 74827.27,
+    logoUrl: 'https://cdn.dexscreener.com/cms/images/Pp6Fvh41hc0bHGK8?width=800&height=800&quality=95&format=auto',
   },
   {
     chainId: 'ethereum',
@@ -117,46 +117,49 @@ export const POPULAR_MEMECOINS: TokenPair[] = [
       symbol: 'SPX6900',
     },
     quoteToken: { symbol: 'WETH' },
-    priceUsd: 0.785,
-    fdv: 730000000,
-    marketCap: 730000000,
-    priceChange24h: 21.4,
-    liquidityUsd: 14200000,
-    volume24h: 64500000,
+    priceUsd: 0.2477,
+    fdv: 230636317,
+    marketCap: 230636317,
+    priceChange24h: 2.23,
+    liquidityUsd: 7161031.26,
+    volume24h: 362162.63,
+    logoUrl: 'https://cdn.dexscreener.com/cms/images/0eb409d135760501b28367efc53d816c2ca471aa701ae7a825ab171f25974ad6?width=800&height=800&quality=95&format=auto',
   },
   {
     chainId: 'ethereum',
     dexId: 'uniswap',
-    pairAddress: '0xC2eaB7d33d3cB97692eCB231A5D0e4A649Cb539d',
+    pairAddress: '0xc2eaB7d33d3cB97692eCB231A5D0e4A649Cb539d',
     baseToken: {
       address: '0xaaeE1A9723aaDB7afA2810263653A34bA2C21C7a',
       name: 'Mog Coin',
       symbol: 'MOG',
     },
     quoteToken: { symbol: 'WETH' },
-    priceUsd: 0.00000192,
-    fdv: 750000000,
-    marketCap: 750000000,
-    priceChange24h: -3.24,
-    liquidityUsd: 21300000,
-    volume24h: 49200000,
+    priceUsd: 0.00000005942,
+    fdv: 23208394,
+    marketCap: 23208394,
+    priceChange24h: 4.2,
+    liquidityUsd: 3165016.51,
+    volume24h: 360189.76,
+    logoUrl: 'https://cdn.dexscreener.com/cms/images/830392e34129c07bc012bd814a2b0c1d0a385f4d7bd7ca6069246c402cc63de3?width=800&height=800&quality=95&format=auto',
   },
   {
     chainId: 'solana',
     dexId: 'raydium',
-    pairAddress: '8oT91ooChsr7aHTHha9oJxKTYwUhZ75tjJ6bhtiggG5Y',
+    pairAddress: '4AZRPNEfCJ7iw28rJu5aUyeQhYcvdcNm8cswyL51AY9i',
     baseToken: {
       address: '2qEHjDLDLbuBgRYvsxhc5D6uDWAivNFZGan56P1tpump',
       name: 'Peanut the Squirrel',
       symbol: 'PNUT',
     },
     quoteToken: { symbol: 'SOL' },
-    priceUsd: 0.618,
-    fdv: 617000000,
-    marketCap: 617000000,
-    priceChange24h: 14.82,
-    liquidityUsd: 16100000,
-    volume24h: 194000000,
+    priceUsd: 0.006591,
+    fdv: 6590892,
+    marketCap: 6590881,
+    priceChange24h: -4.61,
+    liquidityUsd: 922684.35,
+    volume24h: 75843.31,
+    logoUrl: 'https://cdn.dexscreener.com/cms/images/7QdTiOGAHNPU2UAi?width=800&height=800&quality=95&format=auto',
   },
   {
     chainId: 'base',
@@ -168,12 +171,13 @@ export const POPULAR_MEMECOINS: TokenPair[] = [
       symbol: 'BRETT',
     },
     quoteToken: { symbol: 'WETH' },
-    priceUsd: 0.118,
-    fdv: 1170000000,
-    marketCap: 1170000000,
-    priceChange24h: -1.87,
-    liquidityUsd: 18900000,
-    volume24h: 58300000,
+    priceUsd: 0.002572,
+    fdv: 25495781,
+    marketCap: 25495784,
+    priceChange24h: 1,
+    liquidityUsd: 675268.47,
+    volume24h: 1230.49,
+    logoUrl: 'https://cdn.dexscreener.com/cms/images/86b556a0cb4ed7f3b6b6fecd16161f487dccebb89ed7d302b834fb1c0ce197b8?width=800&height=800&quality=95&format=auto',
   },
   {
     chainId: 'solana',
@@ -185,12 +189,13 @@ export const POPULAR_MEMECOINS: TokenPair[] = [
       symbol: 'FARTCOIN',
     },
     quoteToken: { symbol: 'SOL' },
-    priceUsd: 0.875,
-    fdv: 875000000,
-    marketCap: 875000000,
-    priceChange24h: 34.12,
-    liquidityUsd: 22400000,
-    volume24h: 241000000,
+    priceUsd: 0.06877,
+    fdv: 68773443,
+    marketCap: 68773443,
+    priceChange24h: 0.52,
+    liquidityUsd: 3903654.89,
+    volume24h: 355847.67,
+    logoUrl: 'https://cdn.dexscreener.com/cms/images/9af5672845c89585e9ff1e3b26a640090324aa4d92222052d1043e60ef8182de?width=800&height=800&quality=95&format=auto',
   },
 ];
 
@@ -257,6 +262,42 @@ export interface TokenFlowSummary {
   socials: TokenSocialLink[];
   socialsHealth: 'strong' | 'thin' | 'none';
   socialsNote: string;
+}
+
+function pairTokenKey(chainId: string, tokenAddress: string): string {
+  return `${chainId.toLowerCase()}:${tokenAddress.toLowerCase()}`;
+}
+
+async function fetchDexScreenerTokenPairs(
+  tokenAddress: string,
+  timeoutMs = 4500
+): Promise<DexScreenerPairRaw[]> {
+  const data = await fetchJsonWithTimeout<{ pairs?: DexScreenerPairRaw[] }>(
+    `${DEXSCREENER_BASE}/tokens/${encodeURIComponent(tokenAddress)}`,
+    timeoutMs
+  );
+  return data.pairs ?? [];
+}
+
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  worker: (item: T) => Promise<R>
+): Promise<R[]> {
+  const results: R[] = new Array(items.length);
+  let nextIndex = 0;
+  const runners = Array.from(
+    { length: Math.min(Math.max(1, limit), items.length) },
+    async () => {
+      while (true) {
+        const idx = nextIndex++;
+        if (idx >= items.length) return;
+        results[idx] = await worker(items[idx]);
+      }
+    }
+  );
+  await Promise.all(runners);
+  return results;
 }
 
 function mapDexScreenerPair(raw: DexScreenerPairRaw): TokenPair | null {
@@ -415,20 +456,61 @@ export async function getPopularMemecoins(): Promise<TokenPair[]> {
       return [...POPULAR_MEMECOINS];
     }
 
-    // Pick highest-liquidity pair per baseToken address
+    // Pick highest-liquidity pair per (chain, baseToken) address
     const bestByToken = new Map<string, TokenPair>();
     for (const raw of data.pairs) {
       const mapped = mapDexScreenerPair(raw);
       if (!mapped) continue;
-      const key = mapped.baseToken.address.toLowerCase();
+      const key = pairTokenKey(mapped.chainId, mapped.baseToken.address);
       const existing = bestByToken.get(key);
       if (!existing || mapped.liquidityUsd > existing.liquidityUsd) {
         bestByToken.set(key, mapped);
       }
     }
 
+    // The bulk /tokens endpoint can silently omit some requested tokens. Fill
+    // those gaps individually so every curated entry gets live data + a valid pool.
+    const missing = POPULAR_MEMECOINS.filter(
+      (f) => !bestByToken.has(pairTokenKey(f.chainId, f.baseToken.address))
+    );
+    if (missing.length > 0) {
+      await mapWithConcurrency(missing, 3, async (fallback) => {
+        try {
+          const tokenPairs = await fetchDexScreenerTokenPairs(
+            fallback.baseToken.address,
+            4000
+          );
+          let best: TokenPair | null = null;
+          for (const raw of tokenPairs) {
+            const mapped = mapDexScreenerPair(raw);
+            if (!mapped) continue;
+            if (mapped.chainId !== fallback.chainId.toLowerCase()) continue;
+            if (
+              mapped.baseToken.address.toLowerCase() !==
+              fallback.baseToken.address.toLowerCase()
+            ) {
+              continue;
+            }
+            if (!best || mapped.liquidityUsd > best.liquidityUsd) {
+              best = mapped;
+            }
+          }
+          if (best) {
+            bestByToken.set(
+              pairTokenKey(fallback.chainId, fallback.baseToken.address),
+              best
+            );
+          }
+        } catch {
+          // Keep curated fallback for this token
+        }
+      });
+    }
+
     return POPULAR_MEMECOINS.map((fallback) => {
-      const live = bestByToken.get(fallback.baseToken.address.toLowerCase());
+      const live = bestByToken.get(
+        pairTokenKey(fallback.chainId, fallback.baseToken.address)
+      );
       if (!live) return fallback;
       return {
         ...live,
@@ -889,7 +971,12 @@ export async function fetchOHLCV(
   const task = fetchOHLCVUncached(pair, timeframe)
     .then((result) => {
       if (!result.isSimulated) {
-        ohlcvCache.set(cacheKey, { at: Date.now(), result });
+        const at = Date.now();
+        ohlcvCache.set(cacheKey, { at, result });
+        if (result.resolvedPair) {
+          const resolvedKey = `${result.resolvedPair.chainId.toLowerCase()}:${result.resolvedPair.pairAddress.toLowerCase()}:${timeframe}`;
+          ohlcvCache.set(resolvedKey, { at, result });
+        }
       }
       return result;
     })
@@ -904,15 +991,128 @@ const OHLCV_CACHE_TTL_MS = 15_000;
 const ohlcvCache = new Map<string, { at: number; result: OHLCVFetchResult }>();
 const ohlcvInFlight = new Map<string, Promise<OHLCVFetchResult>>();
 
+const RESOLVED_POOL_CACHE_TTL_MS = 30_000;
+const resolvedPoolCache = new Map<string, { at: number; candidates: TokenPair[] }>();
+const resolvedPoolInFlight = new Map<string, Promise<TokenPair[]>>();
+
 /** Clear the short-lived OHLCV request cache (primarily for tests or forced refresh). */
 export function clearOhlcvCache(): void {
   ohlcvCache.clear();
   ohlcvInFlight.clear();
+  resolvedPoolCache.clear();
+  resolvedPoolInFlight.clear();
 }
 
 function isRetryableHttpError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
   return /^HTTP (429|5\d\d)/.test(msg);
+}
+
+type PoolFetchOutcome =
+  | { ok: true; candles: OHLCVCandle[] }
+  | { ok: false; reason: 'not_found' | 'rate_limited' | 'error' };
+
+async function fetchPoolOHLCV(
+  network: string,
+  pairAddress: string,
+  timeframe: Timeframe
+): Promise<PoolFetchOutcome> {
+  const { tfPath, aggregate, resampleSeconds } = getGeckoTimeframeParams(timeframe);
+  const url = `${GECKOTERMINAL_BASE}/networks/${network}/pools/${encodeURIComponent(
+    pairAddress
+  )}/ohlcv/${tfPath}?aggregate=${aggregate}&limit=1000&currency=usd`;
+
+  // Retry rate-limits / transient 5xx with short backoff before ever falling back to
+  // simulated candles (a simulated chart on a real token looks "all over the place").
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const json = await fetchJsonWithTimeout<GeckoOHLCVResponse>(url, 8000, true);
+      const parsed = parseGeckoOHLCVList(json.data?.attributes?.ohlcv_list);
+      const candles = resampleSeconds ? resampleOHLCV(parsed, resampleSeconds) : parsed;
+      if (candles.length >= 10) {
+        return { ok: true, candles };
+      }
+      // Pool is unknown / too new / no indexed candles -> let caller resolve another pool.
+      return { ok: false, reason: 'not_found' };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/^HTTP (400|404|410)/.test(msg)) {
+        return { ok: false, reason: 'not_found' };
+      }
+      if (isRetryableHttpError(err)) {
+        if (attempt < 2) {
+          await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
+          continue;
+        }
+        return { ok: false, reason: /^HTTP 429/.test(msg) ? 'rate_limited' : 'error' };
+      }
+      return { ok: false, reason: 'error' };
+    }
+  }
+  return { ok: false, reason: 'error' };
+}
+
+/**
+ * Resolve the token's highest-liquidity live DEX pools on the same chain for a
+ * stale/missing snapshot pool address (excluding the failing pool address).
+ */
+async function resolvePoolCandidates(pair: TokenPair): Promise<TokenPair[]> {
+  const chainId = pair.chainId.toLowerCase();
+  if (!GECKO_NETWORK_MAP[chainId] || !pair.baseToken?.address) return [];
+
+  const cacheKey = pairTokenKey(chainId, pair.baseToken.address);
+  const cached = resolvedPoolCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < RESOLVED_POOL_CACHE_TTL_MS) {
+    return cached.candidates;
+  }
+  const pending = resolvedPoolInFlight.get(cacheKey);
+  if (pending) return pending;
+
+  const task = (async (): Promise<TokenPair[]> => {
+    try {
+      const rawPairs = await fetchDexScreenerTokenPairs(pair.baseToken.address, 4000);
+      const failingAddr = pair.pairAddress.toLowerCase();
+      const curated = POPULAR_MEMECOINS.find(
+        (c) => pairTokenKey(c.chainId, c.baseToken.address) === cacheKey
+      );
+      const mapped = rawPairs
+        .map(mapDexScreenerPair)
+        .filter((p): p is TokenPair => Boolean(p))
+        .filter(
+          (p) =>
+            p.chainId === chainId &&
+            p.baseToken.address.toLowerCase() === pair.baseToken.address.toLowerCase() &&
+            Boolean(GECKO_NETWORK_MAP[p.chainId])
+        )
+        .sort((a, b) => b.liquidityUsd - a.liquidityUsd);
+
+      const seen = new Set<string>([failingAddr]);
+      const candidates: TokenPair[] = [];
+      for (const p of mapped) {
+        const key = p.pairAddress.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        candidates.push({
+          ...p,
+          logoUrl: p.logoUrl ?? pair.logoUrl ?? curated?.logoUrl,
+        });
+        if (candidates.length >= 3) break;
+      }
+      return candidates;
+    } catch {
+      return [];
+    }
+  })()
+    .then((candidates) => {
+      resolvedPoolCache.set(cacheKey, { at: Date.now(), candidates });
+      return candidates;
+    })
+    .finally(() => {
+      resolvedPoolInFlight.delete(cacheKey);
+    });
+
+  resolvedPoolInFlight.set(cacheKey, task);
+  return task;
 }
 
 async function fetchOHLCVUncached(
@@ -922,35 +1122,37 @@ async function fetchOHLCVUncached(
   const network = GECKO_NETWORK_MAP[pair.chainId.toLowerCase()];
 
   if (network && pair.pairAddress) {
-    const { tfPath, aggregate, resampleSeconds } = getGeckoTimeframeParams(timeframe);
-    const url = `${GECKOTERMINAL_BASE}/networks/${network}/pools/${encodeURIComponent(
-      pair.pairAddress
-    )}/ohlcv/${tfPath}?aggregate=${aggregate}&limit=1000&currency=usd`;
+    const primary = await fetchPoolOHLCV(network, pair.pairAddress, timeframe);
+    if (primary.ok) {
+      return {
+        candles: primary.candles,
+        isSimulated: false,
+        source: 'geckoterminal',
+      };
+    }
 
-    // Retry rate-limits / transient 5xx with short backoff before ever falling back to
-    // simulated candles (a simulated chart on a real token looks "all over the place").
-    for (let attempt = 0; attempt < 3; attempt++) {
-      try {
-        const json = await fetchJsonWithTimeout<GeckoOHLCVResponse>(url, 8000, true);
-        const parsed = parseGeckoOHLCVList(json.data?.attributes?.ohlcv_list);
-        const candles = resampleSeconds
-          ? resampleOHLCV(parsed, resampleSeconds)
-          : parsed;
-
-        if (candles.length >= 10) {
+    // A bundled snapshot / saved setting can point at a pool that no longer
+    // exists (404 / no candles). Resolve the token's real top-liquidity pool
+    // instead of silently showing simulated candles on a real token.
+    if (primary.reason === 'not_found') {
+      const candidates = await resolvePoolCandidates(pair);
+      for (const candidate of candidates) {
+        const candidateNetwork = GECKO_NETWORK_MAP[candidate.chainId.toLowerCase()];
+        if (!candidateNetwork) continue;
+        const retry = await fetchPoolOHLCV(
+          candidateNetwork,
+          candidate.pairAddress,
+          timeframe
+        );
+        if (retry.ok) {
           return {
-            candles,
+            candles: retry.candles,
             isSimulated: false,
             source: 'geckoterminal',
+            resolvedPair: candidate,
           };
         }
-        break;
-      } catch (err) {
-        if (attempt < 2 && isRetryableHttpError(err)) {
-          await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
-          continue;
-        }
-        break;
+        if (retry.reason !== 'not_found') break;
       }
     }
   }

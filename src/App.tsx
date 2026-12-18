@@ -169,9 +169,48 @@ export const App: React.FC = () => {
   useEffect(() => {
     let cancelled = false;
     void getPopularMemecoins().then((pairs) => {
-      if (!cancelled && pairs.length > 0) {
-        setPopularPairs(pairs);
-      }
+      if (cancelled || pairs.length === 0) return;
+      setPopularPairs(pairs);
+
+      // The bundled curated snapshot can contain old pool addresses and stale
+      // prices. If the current selection came from that snapshot (initial
+      // default, saved settings, recent token, or deep link), replace it with
+      // the live refreshed entry so the chart loads the token's real pool.
+      // A pool explicitly chosen elsewhere (search result / watchlist) is kept.
+      setSelectedPair((prev) => {
+        const prevChain = prev.chainId.toLowerCase();
+        const prevToken = prev.baseToken.address.toLowerCase();
+        const live = pairs.find(
+          (p) =>
+            p.chainId.toLowerCase() === prevChain &&
+            p.baseToken.address.toLowerCase() === prevToken
+        );
+        if (!live) return prev;
+        const curated = POPULAR_MEMECOINS.find(
+          (c) =>
+            c.chainId.toLowerCase() === prevChain &&
+            c.baseToken.address.toLowerCase() === prevToken
+        );
+        const prevPair = prev.pairAddress.toLowerCase();
+        const livePair = live.pairAddress.toLowerCase();
+        const isCuratedSnapshot =
+          Boolean(curated) && prevPair === curated!.pairAddress.toLowerCase();
+        // Older builds saved wildly stale snapshot prices (e.g. WIF $1.84 vs
+        // live $0.12). Treat a large price mismatch as a stale saved entry too.
+        const priceDiverged =
+          prev.priceUsd > 0 &&
+          live.priceUsd > 0 &&
+          Math.abs(prev.priceUsd - live.priceUsd) /
+            Math.max(prev.priceUsd, live.priceUsd) >
+            0.2;
+        if (livePair === prevPair || isCuratedSnapshot || priceDiverged) {
+          return {
+            ...live,
+            logoUrl: live.logoUrl ?? curated?.logoUrl ?? prev.logoUrl,
+          };
+        }
+        return prev;
+      });
     });
     return () => {
       cancelled = true;
@@ -192,16 +231,41 @@ export const App: React.FC = () => {
 
     void fetchOHLCV(selectedPair, timeframe).then((res) => {
       if (cancelled) return;
+      const effectivePair = res.resolvedPair ?? selectedPair;
       setRawCandles(res.candles);
       setIsSimulated(res.isSimulated);
       setHasMoreHistory(!res.isSimulated && res.candles.length >= 20);
       setIsLoadingCandles(false);
 
+      // If the requested pool was dead, adopt the resolved live pool + fresh
+      // token metrics so the URL, header and live-tick poller all stay in sync.
+      if (
+        res.resolvedPair &&
+        res.resolvedPair.pairAddress.toLowerCase() !==
+          selectedPair.pairAddress.toLowerCase()
+      ) {
+        const resolved = res.resolvedPair;
+        setSelectedPair((prev) =>
+          prev.pairAddress.toLowerCase() === selectedPair.pairAddress.toLowerCase()
+            ? resolved
+            : prev
+        );
+        setPopularPairs((prev) =>
+          prev.map((p) =>
+            p.chainId.toLowerCase() === resolved.chainId.toLowerCase() &&
+            p.baseToken.address.toLowerCase() ===
+              resolved.baseToken.address.toLowerCase()
+              ? { ...p, ...resolved }
+              : p
+          )
+        );
+      }
+
       const last = res.candles[res.candles.length - 1];
       if (last) {
         setLivePrice(last.close);
         unsubscribeTick = subscribeLiveTick({
-          pair: selectedPair,
+          pair: effectivePair,
           timeframe,
           lastCandle: last,
           isSimulated: res.isSimulated,
@@ -209,7 +273,7 @@ export const App: React.FC = () => {
           onBarRollover: () => {
             if (cancelled) return;
             clearOhlcvCache();
-            fetchOHLCV(selectedPair, timeframe).then((fresh) => {
+            fetchOHLCV(effectivePair, timeframe).then((fresh) => {
               if (cancelled || fresh.isSimulated || fresh.candles.length === 0) return;
               setRawCandles((prev) => {
                 if (prev.length === 0) return fresh.candles;
@@ -1107,6 +1171,7 @@ export const App: React.FC = () => {
           timeframe={timeframe}
           displayMode={displayMode}
           isLogScale={isLogScale}
+          isSimulated={isSimulated}
           candles={displayCandles}
           renderedIndicators={renderedIndicators}
           hasMoreHistory={hasMoreHistory}

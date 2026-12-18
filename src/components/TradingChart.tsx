@@ -87,6 +87,7 @@ interface TradingChartProps {
   timeframe: Timeframe;
   displayMode: DisplayMode;
   isLogScale: boolean;
+  isSimulated?: boolean;
   candles: OHLCVCandle[];
   renderedIndicators: RenderedIndicator[];
   hasMoreHistory?: boolean;
@@ -457,6 +458,7 @@ interface MainOhlcvLegendProps {
   pair: TokenPair;
   timeframe: Timeframe;
   displayMode: DisplayMode;
+  isSimulated: boolean;
   candles: OHLCVCandle[];
   hoverStore: HoverTimeStore;
 }
@@ -465,6 +467,7 @@ const MainOhlcvLegend: React.FC<MainOhlcvLegendProps> = React.memo(({
   pair,
   timeframe,
   displayMode,
+  isSimulated,
   candles,
   hoverStore,
 }) => {
@@ -508,6 +511,17 @@ const MainOhlcvLegend: React.FC<MainOhlcvLegendProps> = React.memo(({
       <span className="hidden sm:inline uppercase text-[10px] text-slate-400">
         {displayMode === 'mcap' ? 'MCAP USD' : `${pair.dexId} · USD`}
       </span>
+
+      {isSimulated && (
+        <span
+          data-testid="simulated-badge"
+          title="Live DEX OHLCV is unavailable for this pool/timeframe — showing generated demo candles anchored to the cached price, not real market history."
+          className="inline-flex items-center gap-1 px-1 py-0.5 rounded border border-amber-500/40 bg-amber-500/15 text-amber-300 font-semibold uppercase tracking-wide text-[9px] md:text-[10px] leading-none"
+        >
+          <AlertTriangle className="w-2.5 h-2.5" />
+          Simulated
+        </span>
+      )}
 
       {activeCandle && (
         <div className="flex items-center gap-1.5 md:gap-2 font-mono-num ml-0.5 md:ml-1">
@@ -807,6 +821,7 @@ export const TradingChart: React.FC<TradingChartProps> = React.memo(({
   timeframe,
   displayMode,
   isLogScale,
+  isSimulated = false,
   candles,
   renderedIndicators,
   hasMoreHistory = false,
@@ -1609,6 +1624,7 @@ export const TradingChart: React.FC<TradingChartProps> = React.memo(({
             pair={pair}
             timeframe={timeframe}
             displayMode={displayMode}
+            isSimulated={isSimulated}
             candles={candles}
             hoverStore={hoverStore}
           />

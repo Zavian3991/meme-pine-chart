@@ -5,6 +5,7 @@ import {
   scaleCandlesToMarketCap,
   fetchOHLCV,
   fetchOlderOHLCV,
+  getPopularMemecoins,
   fetchTokenSocialsAndFlow,
   resampleOHLCV,
   subscribeLiveTick,
@@ -415,6 +416,131 @@ describe('live feed robustness (chart stability)', () => {
     const again = await fetchOHLCV(pepe, '15m'); // served from 15s cache
     expect(again).toBe(a);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('fetchOHLCV resolves a dead snapshot pool to the live top-liquidity pool instead of simulating', async () => {
+    clearOhlcvCache();
+    const stalePair = {
+      ...POPULAR_MEMECOINS[1],
+      pairAddress: 'DEADpool1111111111111111111111111111111111',
+      priceUsd: 1.84,
+      marketCap: 1838000000,
+    };
+    const livePool = 'EP2ib6dYdEeqD8MfE2ezHCxX3kP3K2eLKkirfPm5eyMx';
+    const rows: [number, number, number, number, number, number][] = [];
+    for (let i = 0; i < 24; i++) {
+      rows.push([1700000000 + i * 900, 0.11, 0.12, 0.1, 0.115, 500]);
+    }
+    const rawPair = (pairAddress: string, liq: number, price: string) => ({
+      chainId: 'solana',
+      dexId: 'raydium',
+      pairAddress,
+      baseToken: {
+        address: stalePair.baseToken.address,
+        name: stalePair.baseToken.name,
+        symbol: stalePair.baseToken.symbol,
+      },
+      quoteToken: { symbol: 'SOL' },
+      priceUsd: price,
+      fdv: 115000000,
+      marketCap: 115000000,
+      priceChange: { h24: -1.2 },
+      liquidity: { usd: liq },
+      volume: { h24: 75000 },
+    });
+
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/pools/DEADpool')) {
+        return { ok: false, status: 404 } as Response;
+      }
+      if (url.includes(`/tokens/${stalePair.baseToken.address}`)) {
+        return {
+          ok: true,
+          json: async () => ({
+            pairs: [
+              rawPair('oldShallowPool111111111111111111111111111111', 5000, '1.84'),
+              rawPair(livePool, 3200000, '0.1159'),
+            ],
+          }),
+        } as Response;
+      }
+      if (url.includes(`/pools/${livePool}/ohlcv/`)) {
+        return {
+          ok: true,
+          json: async () => ({ data: { attributes: { ohlcv_list: rows } } }),
+        } as Response;
+      }
+      throw new Error(`unexpected fetch ${url}`);
+    });
+
+    const result = await fetchOHLCV(stalePair, '15m');
+    expect(result.isSimulated).toBe(false);
+    expect(result.source).toBe('geckoterminal');
+    expect(result.candles).toHaveLength(24);
+    expect(result.resolvedPair?.pairAddress).toBe(livePool);
+    expect(result.resolvedPair?.priceUsd).toBe(0.1159);
+    const urls = fetchMock.mock.calls.map((c) => String(c[0]));
+    expect(urls.some((u) => u.includes(`/pools/${livePool}/ohlcv/`))).toBe(true);
+    expect(urls.some((u) => u.includes('/pools/DEADpool'))).toBe(true);
+  });
+
+  it('getPopularMemecoins fills tokens silently omitted by the bulk DexScreener response', async () => {
+    const pepe = POPULAR_MEMECOINS[0];
+    const wif = POPULAR_MEMECOINS[1];
+    const bulkRaw = {
+      chainId: 'ethereum',
+      dexId: 'uniswap',
+      pairAddress: pepe.pairAddress,
+      baseToken: {
+        address: pepe.baseToken.address,
+        name: pepe.baseToken.name,
+        symbol: 'PEPE',
+      },
+      quoteToken: { symbol: 'WETH' },
+      priceUsd: '0.00000400',
+      fdv: 1600000000,
+      marketCap: 1600000000,
+      priceChange: { h24: 1.5 },
+      liquidity: { usd: 23000000 },
+      volume: { h24: 1300000 },
+    };
+    const wifRaw = {
+      chainId: 'solana',
+      dexId: 'raydium',
+      pairAddress: wif.pairAddress,
+      baseToken: {
+        address: wif.baseToken.address,
+        name: wif.baseToken.name,
+        symbol: 'WIF',
+      },
+      quoteToken: { symbol: 'SOL' },
+      priceUsd: '0.1159',
+      fdv: 115800000,
+      marketCap: 115800000,
+      priceChange: { h24: -1.4 },
+      liquidity: { usd: 3300000 },
+      volume: { h24: 74400 },
+    };
+
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/tokens/') && url.includes(',')) {
+        return { ok: true, json: async () => ({ pairs: [bulkRaw] }) } as Response;
+      }
+      if (url.includes(`/tokens/${wif.baseToken.address}`)) {
+        return { ok: true, json: async () => ({ pairs: [wifRaw] }) } as Response;
+      }
+      return { ok: true, json: async () => ({ pairs: [] }) } as Response;
+    });
+
+    const pairs = await getPopularMemecoins();
+    expect(pairs).toHaveLength(POPULAR_MEMECOINS.length);
+    expect(pairs[0].priceUsd).toBe(0.000004);
+    expect(pairs[1].pairAddress).toBe(wif.pairAddress);
+    expect(pairs[1].priceUsd).toBeCloseTo(0.1159, 6);
+    // 1 bulk call + individual calls for the 8 omitted tokens
+    expect(fetchMock.mock.calls.length).toBe(POPULAR_MEMECOINS.length);
   });
 });
 
