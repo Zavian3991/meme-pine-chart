@@ -1529,6 +1529,27 @@ alertcondition(mitigated_bear, 'Bearish OB Mitigated', 'bearish order block miti
     expect(elapsedMs).toBeLessThan(60);
   });
 });
+
+describe('Pine label.new and polyline.new drawing primitives', () => {
+  it('emits real PineLabel and PinePolyline objects cleanly', () => {
+    const script = `//@version=5
+indicator("Label & Polyline Test", overlay=true)
+if barstate.islast
+    lb = label.new(bar_index, high, "WEDGE ▲ [A]", color=#10b981, style=label.style_label_down, textcolor=color.white, size=size.small)
+    label.set_text(lb, "FALLING WEDGE [A]")
+    pts = array.new<chart.point>(0)
+    array.push(pts, chart.point.from_index(bar_index - 10, low[10]))
+    array.push(pts, chart.point.from_index(bar_index, high))
+    polyline.new(pts, false, false, xloc.bar_index, #38bdf8, color.new(#38bdf8, 85), line.style_dashed, 2)
+`;
+    const res = executePineScript(script, CANDLES);
+    expect(res.errors).toHaveLength(0);
+    expect(res.labels?.length).toBe(1);
+    expect(res.labels?.[0].text).toBe('FALLING WEDGE [A]');
+    expect(res.polylines?.length).toBe(1);
+    expect(res.polylines?.[0].points).toHaveLength(2);
+  });
+});
 /**
  * Synthetic double-top sequence: peak 1 (bar 12) -> trough (bar 15) ->
  * equal peak 2 (bar 21) -> high-volume neckline breakdown (bar 27) ->

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DisplayMode, OHLCVCandle, Timeframe, TokenPair } from './types/chart';
 import type {
   ActiveIndicatorInstance,
@@ -8,8 +8,10 @@ import type {
 import {
   POPULAR_MEMECOINS,
   fetchOHLCV,
+  clearOhlcvCache,
   fetchOlderOHLCV,
   getPopularMemecoins,
+  searchMemecoins,
   scaleCandlesToMarketCap,
   subscribeLiveTick,
 } from './services/marketData';
@@ -44,11 +46,11 @@ import {
   IndicatorLibraryModal,
   type IndicatorLibraryTab,
 } from './components/IndicatorLibraryModal';
-import { PineEditorDrawer } from './components/PineEditorDrawer';
+const PineEditorDrawer = lazy(() => import('./components/PineEditorDrawer').then((m) => ({ default: m.PineEditorDrawer })));
 import { IndicatorSettingsModal } from './components/IndicatorSettingsModal';
 import { TokenSearchModal } from './components/TokenSearchModal';
-import { TradeBriefModal } from './components/TradeBriefModal';
-import { BacktesterModal } from './components/BacktesterModal';
+const TradeBriefModal = lazy(() => import('./components/TradeBriefModal').then((m) => ({ default: m.TradeBriefModal })));
+const BacktesterModal = lazy(() => import('./components/BacktesterModal').then((m) => ({ default: m.BacktesterModal })));
 import { TradePlannerPopover } from './components/TradePlannerPopover';
 import {
   generateTradeBrief,
@@ -204,6 +206,21 @@ export const App: React.FC = () => {
           lastCandle: last,
           isSimulated: res.isSimulated,
           intervalMs: 1750,
+          onBarRollover: () => {
+            if (cancelled) return;
+            clearOhlcvCache();
+            fetchOHLCV(selectedPair, timeframe).then((fresh) => {
+              if (cancelled || fresh.isSimulated || fresh.candles.length === 0) return;
+              setRawCandles((prev) => {
+                if (prev.length === 0) return fresh.candles;
+                const byTime = new Map(prev.map((c) => [c.time, c]));
+                for (const c of fresh.candles.slice(-4)) {
+                  byTime.set(c.time, c);
+                }
+                return Array.from(byTime.values()).sort((a, b) => a.time - b.time);
+              });
+            }).catch(() => {});
+          },
           onTick: (updatedCandle, isNewBar) => {
             if (cancelled) return;
             setLivePrice(updatedCandle.close);
@@ -236,6 +253,71 @@ export const App: React.FC = () => {
   useEffect(() => {
     setRecentTokens(recordRecentToken(selectedPair));
   }, [selectedPair]);
+
+  // Deep-link URL hydration (?chain=...&pair=...&tf=...&preset=...)
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const tfParam = params.get('tf') as Timeframe | null;
+      const validTfs: Timeframe[] = ['1m', '5m', '15m', '30m', '1h', '4h', '1d'];
+      if (tfParam && validTfs.includes(tfParam)) {
+        setTimeframe(tfParam);
+      }
+      const presetParam = params.get('preset');
+      if (presetParam) {
+        const foundPreset = CONFLUENCE_PRESETS.find((p) => p.id === presetParam);
+        if (foundPreset) {
+          const now = Date.now();
+          setActiveInstances(
+            foundPreset.indicators.map((item, idx) => ({
+              instanceId: `inst-url-${foundPreset.id}-${item.indicatorId}-${now}-${idx}`,
+              indicatorId: item.indicatorId,
+              visible: true,
+              inputValues: { ...(item.inputValues ?? {}) },
+            }))
+          );
+        }
+      }
+      const pairParam = params.get('pair');
+      const chainParam = params.get('chain')?.toLowerCase();
+      if (pairParam) {
+        const localMatch = [...POPULAR_MEMECOINS, ...watchlist].find(
+          (p) =>
+            (p.pairAddress.toLowerCase() === pairParam.toLowerCase() ||
+              p.baseToken.address.toLowerCase() === pairParam.toLowerCase()) &&
+            (!chainParam || p.chainId.toLowerCase() === chainParam)
+        );
+        if (localMatch) {
+          setSelectedPair(localMatch);
+        } else {
+          searchMemecoins(pairParam)
+            .then((hits) => {
+              const best = chainParam
+                ? hits.find((h) => h.chainId.toLowerCase() === chainParam) ?? hits[0]
+                : hits[0];
+              if (best) setSelectedPair(best);
+            })
+            .catch(() => {});
+        }
+      }
+    } catch {
+      // Ignore malformed URL params
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Keep URL query params synced for shareable/bookmarkable charts
+  useEffect(() => {
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set('chain', selectedPair.chainId);
+      url.searchParams.set('pair', selectedPair.pairAddress);
+      url.searchParams.set('tf', timeframe);
+      window.history.replaceState({}, '', url.toString());
+    } catch {
+      // Ignore history API restrictions
+    }
+  }, [selectedPair.chainId, selectedPair.pairAddress, timeframe]);
 
   // Persist workspace settings
   useEffect(() => {
@@ -1040,7 +1122,8 @@ export const App: React.FC = () => {
           onRemoveIndicator={handleRemoveIndicator}
         />
 
-        <PineEditorDrawer
+        <Suspense fallback={null}>
+          <PineEditorDrawer
           isOpen={isEditorOpen}
           indicator={editorIndicator}
           parseMetadata={parseMetadataOnly}
@@ -1049,7 +1132,8 @@ export const App: React.FC = () => {
           onApplyToChart={handleApplyEditorCode}
           onSaveAsNew={handleSaveEditorAsNew}
           onClose={() => setIsEditorOpen(false)}
-        />
+          />
+        </Suspense>
       </main>
 
       <TokenSearchModal
@@ -1089,7 +1173,8 @@ export const App: React.FC = () => {
         onClose={() => setSettingsInstanceId(null)}
       />
 
-      <TradeBriefModal
+      <Suspense fallback={null}>
+        <TradeBriefModal
         isOpen={tradeBriefOpen}
         pair={selectedPair}
         displayMode={displayMode}
@@ -1120,7 +1205,8 @@ export const App: React.FC = () => {
         onRunAutoTune={handleRunAutoTune}
         onApplyTuned={handleApplyTuned}
         onClose={() => setBacktestOpen(false)}
-      />
+        />
+      </Suspense>
 
       <TradePlannerPopover
         isOpen={tradePlanOpen}

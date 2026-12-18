@@ -16,8 +16,11 @@ import {
   PineHLine,
   PineInputDef,
   PineInputType,
+  PineLabel,
+  PineLabelStyle,
   PineLine,
   PineLineStyle,
+  PinePolyline,
   PineMarker,
   PineMetadata,
   PinePlotSeries,
@@ -85,6 +88,33 @@ interface UdtInstance {
   fields: Map<string, PineValue>;
 }
 
+interface LabelObject {
+  __kind: 'label';
+  id: string;
+  x: number;
+  y: number;
+  xloc: PineXLoc;
+  text: string;
+  color: string;
+  textColor: string;
+  style: PineLabelStyle;
+  size: 'tiny' | 'small' | 'normal' | 'large';
+  deleted: boolean;
+}
+
+interface PolylineObject {
+  __kind: 'polyline';
+  id: string;
+  points: Array<{ x: number; y: number }>;
+  xloc: PineXLoc;
+  lineColor: string;
+  fillColor?: string;
+  lineWidth: number;
+  lineStyle: PineLineStyle;
+  closed: boolean;
+  deleted: boolean;
+}
+
 interface OpaqueDrawing {
   __kind: 'label' | 'polyline' | 'chartPoint';
   data?: Record<string, PineValue>;
@@ -142,6 +172,14 @@ function isUdtInstance(v: unknown): v is UdtInstance {
     v !== null &&
     (v as UdtInstance).__kind === 'udt'
   );
+}
+
+function isLabelObject(v: unknown): v is LabelObject {
+  return typeof v === 'object' && v !== null && (v as { __kind?: string }).__kind === 'label';
+}
+
+function isPolylineObject(v: unknown): v is PolylineObject {
+  return typeof v === 'object' && v !== null && (v as { __kind?: string }).__kind === 'polyline';
 }
 
 function isOpaqueDrawing(v: unknown): v is OpaqueDrawing {
@@ -766,6 +804,8 @@ class PineRuntime {
   private bgColors: PineBgColor[] = [];
   private createdBoxes: BoxObject[] = [];
   private createdLines: LineObject[] = [];
+  private createdLabels: LabelObject[] = [];
+  private createdPolylines: PolylineObject[] = [];
   private nextBoxId = 1;
   private nextLineId = 1;
   public errors: string[] = [];
@@ -915,6 +955,8 @@ class PineRuntime {
     bgColors: PineBgColor[];
     boxes: PineBox[];
     lines: PineLine[];
+    labels: PineLabel[];
+    polylines: PinePolyline[];
   } {
     // Register top-level functions and user-defined types first
     for (const stmt of this.program.body) {
@@ -1014,6 +1056,39 @@ class PineRuntime {
       }
     }
 
+    const labels: PineLabel[] = [];
+    for (const lb of this.createdLabels) {
+      if (!lb.deleted && Number.isFinite(lb.x) && Number.isFinite(lb.y) && lb.text) {
+        labels.push({
+          id: lb.id,
+          x: lb.x,
+          y: lb.y,
+          xloc: lb.xloc,
+          text: lb.text,
+          color: lb.color,
+          textColor: lb.textColor,
+          style: lb.style,
+          size: lb.size,
+        });
+      }
+    }
+
+    const polylines: PinePolyline[] = [];
+    for (const pl of this.createdPolylines) {
+      if (!pl.deleted && pl.points.length >= 2) {
+        polylines.push({
+          id: pl.id,
+          points: pl.points,
+          xloc: pl.xloc,
+          lineColor: pl.lineColor,
+          fillColor: pl.fillColor,
+          lineWidth: pl.lineWidth,
+          lineStyle: pl.lineStyle,
+          closed: pl.closed,
+        });
+      }
+    }
+
     return {
       plots,
       markers: this.markers,
@@ -1022,6 +1097,8 @@ class PineRuntime {
       bgColors: this.bgColors,
       boxes,
       lines,
+      labels,
+      polylines,
     };
   }
 
@@ -1450,6 +1527,15 @@ class PineRuntime {
       if (path.startsWith('extend.')) {
         return path.slice(7);
       }
+      if (path.startsWith('label.style_')) {
+        const s = path.slice(12);
+        if (s === 'label_up' || s === 'triangleup' || s === 'arrowup') return 'label_up';
+        if (s === 'label_down' || s === 'triangledown' || s === 'arrowdown') return 'label_down';
+        if (s === 'label_left') return 'label_left';
+        if (s === 'label_right') return 'label_right';
+        if (s === 'none') return 'none';
+        return 'label_center';
+      }
       if (path.startsWith('line.style_')) {
         const st = path.slice(11);
         if (st === 'dashed' || st === 'dotted' || st === 'solid') return st;
@@ -1548,6 +1634,13 @@ class PineRuntime {
         if (isLineObject(receiver)) {
           return this.evalLineMethod(receiver, methodName, expr.args, evalArg);
         }
+        if (isLabelObject(receiver)) {
+          return this.evalLabelMethod(receiver, methodName, expr.args, evalArg);
+        }
+        if (isPolylineObject(receiver)) {
+          if (methodName === 'delete') receiver.deleted = true;
+          return NaN;
+        }
         if (isOpaqueDrawing(receiver)) {
           return NaN;
         }
@@ -1571,17 +1664,11 @@ class PineRuntime {
     }
 
     // 1a. Label / Polyline / Chart Point / Request / Timeframe built-ins
-    if (path === 'label.new') {
-      return { __kind: 'label' };
-    }
     if (path.startsWith('label.')) {
-      return NaN;
-    }
-    if (path === 'polyline.new') {
-      return { __kind: 'polyline' };
+      return this.evalLabelCall(path.slice(6), expr.args, evalArg);
     }
     if (path.startsWith('polyline.')) {
-      return NaN;
+      return this.evalPolylineCall(path.slice(9), expr.args, evalArg);
     }
     if (path === 'chart.point.from_index' || path === 'chart.point.from_time') {
       return {
@@ -2110,6 +2197,164 @@ class PineRuntime {
     const a = (argName: string, pos: number) =>
       getArgByNameOrPos(args, argName, pos, evalArg);
     return this.execLineOp(lineVal, name, a);
+  }
+
+  private normalizeLabelStyle(raw: PineValue | undefined): PineLabelStyle {
+    const s = String(raw ?? 'label_down').toLowerCase();
+    if (s.includes('up')) return 'label_up';
+    if (s.includes('down')) return 'label_down';
+    if (s.includes('left')) return 'label_left';
+    if (s.includes('right')) return 'label_right';
+    if (s === 'none') return 'none';
+    return 'label_center';
+  }
+
+  private evalLabelCall(
+    fn: string,
+    args: CallArg[],
+    evalArg: (e: Expr) => PineValue
+  ): PineValue {
+    const arg = (name: string, pos: number) => getArgByNameOrPos(args, name, pos, evalArg);
+    if (fn === 'new') {
+      const x = toNum(arg('x', 0));
+      const y = toNum(arg('y', 1));
+      const text = String(arg('text', 2) ?? '');
+      const xlocRaw = String(arg('xloc', 3) ?? 'bar_index');
+      const xloc: PineXLoc = xlocRaw.includes('time') ? 'bar_time' : 'bar_index';
+      const color = String(arg('color', 5) ?? '#1e293b');
+      const style = this.normalizeLabelStyle(arg('style', 6));
+      const textColor = String(arg('textcolor', 7) ?? '#f8fafc');
+      const sizeRaw = String(arg('size', 8) ?? 'small').toLowerCase();
+      const size =
+        sizeRaw === 'tiny' || sizeRaw === 'small' || sizeRaw === 'normal' || sizeRaw === 'large'
+          ? sizeRaw
+          : 'small';
+      const obj: LabelObject = {
+        __kind: 'label',
+        id: `lbl-${this.createdLabels.length}`,
+        x,
+        y,
+        xloc,
+        text,
+        color,
+        textColor,
+        style,
+        size,
+        deleted: false,
+      };
+      this.createdLabels.push(obj);
+      if (this.createdLabels.length > 250) {
+        this.createdLabels.shift();
+      }
+      return obj;
+    }
+    const target = arg('id', 0);
+    if (!isLabelObject(target)) return NaN;
+    if (fn === 'delete') {
+      target.deleted = true;
+      return NaN;
+    }
+    if (fn === 'set_text') {
+      target.text = String(arg('text', 1) ?? '');
+    } else if (fn === 'set_x') {
+      target.x = toNum(arg('x', 1));
+    } else if (fn === 'set_y') {
+      target.y = toNum(arg('y', 1));
+    } else if (fn === 'set_xy') {
+      target.x = toNum(arg('x', 1));
+      target.y = toNum(arg('y', 2));
+    } else if (fn === 'set_color') {
+      target.color = String(arg('color', 1) ?? target.color);
+    } else if (fn === 'set_textcolor') {
+      target.textColor = String(arg('textcolor', 1) ?? target.textColor);
+    } else if (fn === 'set_style') {
+      target.style = this.normalizeLabelStyle(arg('style', 1));
+    }
+    return NaN;
+  }
+
+  private evalLabelMethod(
+    target: LabelObject,
+    method: string,
+    args: CallArg[],
+    evalArg: (e: Expr) => PineValue
+  ): PineValue {
+    const arg = (name: string, pos: number) => getArgByNameOrPos(args, name, pos, evalArg);
+    if (method === 'delete') {
+      target.deleted = true;
+    } else if (method === 'set_text') {
+      target.text = String(arg('text', 0) ?? '');
+    } else if (method === 'set_x') {
+      target.x = toNum(arg('x', 0));
+    } else if (method === 'set_y') {
+      target.y = toNum(arg('y', 0));
+    } else if (method === 'set_xy') {
+      target.x = toNum(arg('x', 0));
+      target.y = toNum(arg('y', 1));
+    } else if (method === 'set_color') {
+      target.color = String(arg('color', 0) ?? target.color);
+    } else if (method === 'set_textcolor') {
+      target.textColor = String(arg('textcolor', 0) ?? target.textColor);
+    } else if (method === 'set_style') {
+      target.style = this.normalizeLabelStyle(arg('style', 0));
+    }
+    return NaN;
+  }
+
+  private evalPolylineCall(
+    fn: string,
+    args: CallArg[],
+    evalArg: (e: Expr) => PineValue
+  ): PineValue {
+    const arg = (name: string, pos: number) => getArgByNameOrPos(args, name, pos, evalArg);
+    if (fn === 'new') {
+      const ptsArg = arg('points', 0);
+      const closed = toBool(arg('closed', 2));
+      const xlocRaw = String(arg('xloc', 3) ?? 'bar_index');
+      const xloc: PineXLoc = xlocRaw.includes('time') ? 'bar_time' : 'bar_index';
+      const lineColor = String(arg('line_color', 4) ?? '#38bdf8');
+      const fillColorRaw = arg('fill_color', 5);
+      const fillColor = fillColorRaw !== undefined && !isNa(fillColorRaw) ? String(fillColorRaw) : undefined;
+      const lineStyleRaw = String(arg('line_style', 6) ?? 'solid').toLowerCase();
+      const lineStyle: PineLineStyle = lineStyleRaw.includes('dash')
+        ? 'dashed'
+        : lineStyleRaw.includes('dot')
+        ? 'dotted'
+        : 'solid';
+      const lineWidth = Math.max(1, toNum(arg('line_width', 7)) || 1);
+      const pts: Array<{ x: number; y: number }> = [];
+      if (isPineArray(ptsArg)) {
+        for (const item of ptsArg.items) {
+          if (isOpaqueDrawing(item) && item.__kind === 'chartPoint' && item.data) {
+            const px = toNum(item.data.x as PineValue);
+            const py = toNum(item.data.y as PineValue);
+            if (Number.isFinite(px) && Number.isFinite(py)) pts.push({ x: px, y: py });
+          }
+        }
+      }
+      const obj: PolylineObject = {
+        __kind: 'polyline',
+        id: `poly-${this.createdPolylines.length}`,
+        points: pts,
+        xloc,
+        lineColor,
+        fillColor,
+        lineWidth,
+        lineStyle,
+        closed,
+        deleted: false,
+      };
+      this.createdPolylines.push(obj);
+      if (this.createdPolylines.length > 80) {
+        this.createdPolylines.shift();
+      }
+      return obj;
+    }
+    const target = arg('id', 0);
+    if (fn === 'delete' && isPolylineObject(target)) {
+      target.deleted = true;
+    }
+    return NaN;
   }
 
   private evalLineCall(
@@ -2708,6 +2953,8 @@ export function executePineScript(
     bgColors: [],
     boxes: [],
     lines: [],
+    labels: [],
+    polylines: [],
     errors,
     warnings: [],
   });
@@ -2730,6 +2977,8 @@ export function executePineScript(
         bgColors: [],
         boxes: [],
         lines: [],
+        labels: [],
+        polylines: [],
         errors: parseErrors,
         warnings: [],
       };
@@ -2745,6 +2994,8 @@ export function executePineScript(
         bgColors: [],
         boxes: [],
         lines: [],
+        labels: [],
+        polylines: [],
         errors: [],
         warnings: ['No OHLCV candle data provided'],
       };
@@ -2767,6 +3018,8 @@ export function executePineScript(
       bgColors: output.bgColors,
       boxes: output.boxes,
       lines: output.lines,
+      labels: output.labels,
+      polylines: output.polylines,
       errors: runtime.errors,
       warnings: runtime.warnings,
     };

@@ -475,8 +475,97 @@ function simulateTvEngineFromResult(
   return finalizeStrategyResult(meta, startingCapital, balance, maxDD, trades);
 }
 
+type StrategyExitReason = 'SIGNAL' | 'STOP' | 'TRAIL' | 'TP';
+
 /**
- * Run a strictly causal, 100% client-side $1,000 backtest comparing all 7 active MemePine
+ * Simulate a single-position strategy from boolean entry signals and a
+ * per-bar exit rule. Exits at bar close with round-trip fee applied.
+ */
+function simulateStrategy(
+  meta: StrategyMeta,
+  candles: OHLCVCandle[],
+  config: BacktestConfig,
+  getEntry: (i: number) => boolean,
+  getExit: (i: number, entryPrice: number, peakPrice: number) => StrategyExitReason | null,
+  startIdx = 25,
+  endIdx = candles.length - 1
+): BacktestStrategyResult {
+  const { startingCapital } = config;
+  const roundTripFee = Math.max(0, Math.min(0.5, config.feeRoundTripPct / 100));
+
+  let balance = startingCapital;
+  let peakBal = startingCapital;
+  let maxDD = 0;
+  const trades: BacktestTrade[] = [];
+
+  let inPos = false;
+  let entryIdx = -1;
+  let entryPrice = 0;
+  let peakPrice = 0;
+
+  const firstBar = Math.max(0, startIdx);
+  const lastBar = Math.min(candles.length - 1, endIdx);
+
+  for (let i = firstBar; i <= lastBar; i++) {
+    const c = candles[i];
+
+    if (inPos) {
+      if (c.high > peakPrice) peakPrice = c.high;
+      const signal = i === lastBar ? 'EOD' : getExit(i, entryPrice, peakPrice);
+      if (signal) {
+        const grossMult = c.close / entryPrice;
+        const netMult = grossMult * (1 - roundTripFee);
+        const prevBal = balance;
+        balance = prevBal * netMult;
+        const pnlUsd = balance - prevBal;
+        if (balance > peakBal) peakBal = balance;
+        const dd = peakBal > 0 ? ((peakBal - balance) / peakBal) * 100 : 0;
+        if (dd > maxDD) maxDD = dd;
+
+        trades.push({
+          id: trades.length + 1,
+          entryTime: candles[entryIdx].time,
+          exitTime: c.time,
+          entryValue: entryPrice,
+          exitValue: c.close,
+          returnPct: (netMult - 1) * 100,
+          pnlUsd,
+          balanceAfter: balance,
+          exitReason: signal,
+        });
+        inPos = false;
+        continue;
+      }
+    }
+
+    if (!inPos && i < lastBar && getEntry(i)) {
+      inPos = true;
+      entryIdx = i;
+      entryPrice = c.close;
+      peakPrice = c.high;
+    }
+  }
+
+  return finalizeStrategyResult(meta, startingCapital, balance, maxDD, trades);
+}
+
+/**
+ * Estimate additional round-trip AMM price impact (%) based on trade size vs. pool liquidity.
+ * Returns 0 for deep pools or invalid inputs; capped at 8% for micro-cap pools.
+ */
+export function estimateLiquiditySlippagePct(
+  tradeSizeUsd: number,
+  liquidityUsd: number
+): number {
+  if (!Number.isFinite(tradeSizeUsd) || !Number.isFinite(liquidityUsd) || tradeSizeUsd <= 0 || liquidityUsd <= 0) {
+    return 0;
+  }
+  const impactPct = (tradeSizeUsd / liquidityUsd) * 100 * 1.5;
+  return impactPct < 0.05 ? 0 : Math.min(8, Math.round(impactPct * 100) / 100);
+}
+
+/**
+ * Run a strictly causal, 100% client-side $1,000 backtest comparing all 10 active MemePine
  * strategies against Buy & Hold on the provided candles.
  */
 export async function runTokenBacktest(
@@ -496,6 +585,15 @@ export async function runTokenBacktest(
       partialConfig.feeRoundTripPct >= 0
         ? partialConfig.feeRoundTripPct
         : DEFAULT_CONFIG.feeRoundTripPct,
+  };
+
+  const liqSlippagePct =
+    config.feeRoundTripPct > 0
+      ? estimateLiquiditySlippagePct(config.startingCapital, pair.liquidityUsd)
+      : 0;
+  const effectiveConfig: BacktestConfig = {
+    startingCapital: config.startingCapital,
+    feeRoundTripPct: config.feeRoundTripPct + liqSlippagePct,
   };
 
   const scaledCandles: OHLCVCandle[] =
@@ -534,6 +632,9 @@ export async function runTokenBacktest(
       indicatorId: 'tv-default-confluence',
       inputValues: { minScore: 3, atrTpMult: 3.5, atrTrailMult: 2.2 },
     },
+    { instanceId: 'bt-pat', indicatorId: 'auto-chart-patterns', inputValues: {} },
+    { instanceId: 'bt-cam', indicatorId: 'camarilla-vwap-vpvr', inputValues: {} },
+    { instanceId: 'bt-fib', indicatorId: 'vpvr-fib-vol-sniper', inputValues: {} },
   ];
 
   const jobs: PineWorkerJob[] = [];
@@ -560,6 +661,9 @@ export async function runTokenBacktest(
   const vpvrRes = workerResults['bt-vpvr'];
   const tv4Res = workerResults['bt-tv4'];
   const tv3Res = workerResults['bt-tv3'];
+  const patRes = workerResults['bt-pat'];
+  const camRes = workerResults['bt-cam'];
+  const fibRes = workerResults['bt-fib'];
 
   const atr = computeATR(scaledCandles, 14);
   const causalPeaks =
@@ -846,6 +950,90 @@ export async function runTokenBacktest(
     config
   );
 
+  // 8. Auto Chart Patterns v3 (Breakout / Retest -> Breakdown / Fakeout / Trail)
+  const patBuy = new Array<boolean>(n).fill(false);
+  const patSell = new Array<boolean>(n).fill(false);
+  for (const m of patRes?.markers ?? []) {
+    const idx = timeToIdx.get(m.time);
+    if (idx === undefined) continue;
+    if (m.text?.includes('BREAK ▲') || m.text?.includes('RETEST ▲')) patBuy[idx] = true;
+    if (m.text?.includes('BREAK ▼') || m.text?.includes('FAKEOUT')) patSell[idx] = true;
+  }
+  const autoPatterns = simulateStrategy(
+    {
+      id: 'auto-chart-patterns',
+      name: 'Auto Chart Patterns v3',
+      subtitle: 'Wedge/Triangle Breakouts & Retests • Fakeout Guard',
+      presetId: 'patterns-div',
+    },
+    scaledCandles,
+    effectiveConfig,
+    (i) => patBuy[i],
+    (i, entryPrice, peakPrice) => {
+      const c = scaledCandles[i];
+      if (patSell[i]) return 'SIGNAL';
+      if (c.close <= entryPrice * 0.90) return 'STOP';
+      if (peakPrice >= entryPrice * 1.18 && c.close <= peakPrice * 0.92) return 'TRAIL';
+      if (c.close >= entryPrice * 1.35) return 'TP';
+      return null;
+    }
+  );
+
+  // 9. Camarilla + VWAP/VPVR Sniper
+  const camBuy = new Array<boolean>(n).fill(false);
+  const camSell = new Array<boolean>(n).fill(false);
+  for (const m of camRes?.markers ?? []) {
+    const idx = timeToIdx.get(m.time);
+    if (idx === undefined) continue;
+    if (m.text?.includes('S3 BUY') || m.text?.includes('R4 BREAK')) camBuy[idx] = true;
+    if (m.text?.includes('S4 STOP')) camSell[idx] = true;
+  }
+  const camarillaSniper = simulateStrategy(
+    {
+      id: 'camarilla-sniper',
+      name: 'Camarilla + VPVR Sniper',
+      subtitle: 'S3 Reclaim & R4 Breakout • S4 Stop Guard',
+      presetId: 'camarilla-sniper',
+    },
+    scaledCandles,
+    effectiveConfig,
+    (i) => camBuy[i],
+    (i, entryPrice, peakPrice) => {
+      const c = scaledCandles[i];
+      if (camSell[i]) return 'STOP';
+      if (c.close <= entryPrice * 0.91) return 'STOP';
+      if (peakPrice >= entryPrice * 1.15 && c.close <= peakPrice * 0.93) return 'TRAIL';
+      if (c.close >= entryPrice * 1.30) return 'TP';
+      return null;
+    }
+  );
+
+  // 10. VPVR + Fib Volume Sniper
+  const fibBuy = new Array<boolean>(n).fill(false);
+  for (const m of fibRes?.markers ?? []) {
+    const idx = timeToIdx.get(m.time);
+    if (idx === undefined) continue;
+    if (m.text?.includes('BUY') || m.text?.includes('SNIPER')) fibBuy[idx] = true;
+  }
+  const fibSniper = simulateStrategy(
+    {
+      id: 'fib-sniper',
+      name: 'VPVR + Fib Volume Sniper',
+      subtitle: 'HVN + Auto-Fib Z1/Z2 Buy • Volume Confirmed',
+      presetId: 'fib-sniper',
+    },
+    scaledCandles,
+    effectiveConfig,
+    (i) => fibBuy[i],
+    (i, entryPrice, peakPrice) => {
+      const c = scaledCandles[i];
+      if (c.close <= entryPrice * 0.90) return 'STOP';
+      if (peakPrice >= entryPrice * 1.16 && c.close <= peakPrice * 0.92) return 'TRAIL';
+      if (c.close >= entryPrice * 1.32) return 'TP';
+      return null;
+    }
+  );
+
   // Buy & Hold Benchmark (Bar 25 -> Last Bar, after round-trip fee)
   const bhStartIdx = Math.min(25, Math.max(0, n - 1));
   const roundTripFee = Math.max(0, Math.min(0.5, config.feeRoundTripPct / 100));
@@ -907,6 +1095,9 @@ export async function runTokenBacktest(
     rangeScalp,
     tvDefault4,
     tvRunner3,
+    autoPatterns,
+    camarillaSniper,
+    fibSniper,
   ].sort((a, b) => {
     if (b.endBalance !== a.endBalance) return b.endBalance - a.endBalance;
     if (b.winRatePct !== a.winRatePct) return b.winRatePct - a.winRatePct;

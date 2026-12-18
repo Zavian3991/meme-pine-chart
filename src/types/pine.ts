@@ -99,6 +99,40 @@ export interface PineLine {
   width: number;
 }
 
+/** Visual anchor style for Pine Script `label.new(...)`. */
+export type PineLabelStyle =
+  | 'label_up'
+  | 'label_down'
+  | 'label_left'
+  | 'label_right'
+  | 'label_center'
+  | 'none';
+
+/** A crisp pixel-sized chart label produced by Pine Script `label.new(...)`. */
+export interface PineLabel {
+  id: string;
+  x: number;
+  y: number;
+  xloc: PineXLoc;
+  text: string;
+  color: string;
+  textColor: string;
+  style: PineLabelStyle;
+  size?: 'tiny' | 'small' | 'normal' | 'large';
+}
+
+/** A multi-point path or shaded polygon produced by Pine Script `polyline.new(...)`. */
+export interface PinePolyline {
+  id: string;
+  points: Array<{ x: number; y: number }>;
+  xloc: PineXLoc;
+  lineColor: string;
+  fillColor?: string;
+  lineWidth: number;
+  lineStyle: PineLineStyle;
+  closed: boolean;
+}
+
 /** A horizontal reference line produced by Pine Script `hline(...)`. */
 export interface PineHLine {
   price: number;
@@ -139,6 +173,8 @@ export interface PineExecutionResult {
   bgColors: PineBgColor[];
   boxes: PineBox[];
   lines: PineLine[];
+  labels?: PineLabel[];
+  polylines?: PinePolyline[];
   errors: string[];
   warnings: string[];
 }

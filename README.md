@@ -6,10 +6,10 @@ Memecoin charting & TradingView Pine Script studio — a mobile-ready PWA for li
 
 - Live DEX memecoin charts (Lightweight Charts v5 + GeckoTerminal / DexScreener)
 - Price ($) vs. Market Cap ($) toggle
-- Community TradingView Pine Script v4/v5/v6 indicator engine (runs in a Web Worker)
-- Solana RugCheck safety checks
-- 1-tap Trade Brief with research links
-- Trade Planner, MTF Confluence, and Backtester with walk-forward auto-tune
+- Community TradingView Pine Script v4/v5/v6 indicator engine (runs in a Web Worker), including `label.new` and `polyline.new` drawings
+- On-chain safety checks — Solana RugCheck + EVM (Ethereum/Base/BSC/Arbitrum) via GoPlus
+- 1-tap Trade Brief with research + terminal execution links (BasedBot, Padre, Axiom, GMGN)
+- Trade Planner, MTF Confluence, and 10-strategy Backtester with liquidity-adjusted slippage + walk-forward auto-tune
 - Installable PWA, deployed statically to Vercel
 
 ## Tech Stack

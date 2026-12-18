@@ -8,6 +8,7 @@ import {
   X,
 } from 'lucide-react';
 import type { DisplayMode, TokenPair } from '../types/chart';
+import { getResearchLinks } from '../services/tradeBrief';
 import {
   recalculateTradePlan,
   type TradePlan,
@@ -383,6 +384,27 @@ export const TradePlannerPopover: React.FC<TradePlannerPopoverProps> = ({
                 ))}
               </div>
             )}
+
+            {/* 1-Click Terminal Execution Links */}
+            <div className="pt-1.5 border-t border-[#2a2e39]/70 flex items-center justify-between gap-1.5">
+              <span className="text-[10px] font-semibold text-slate-400 shrink-0">Execute:</span>
+              <div className="flex flex-wrap items-center gap-1 justify-end">
+                {getResearchLinks(pair)
+                  .filter((l) => l.id === 'basedbot' || l.id === 'padre' || l.id === 'axiom' || l.id === 'gmgn')
+                  .slice(0, 3)
+                  .map((link) => (
+                    <a
+                      key={link.id}
+                      href={link.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-2 py-0.5 rounded bg-[#161b26] hover:bg-emerald-500/20 border border-[#2a2e39] hover:border-emerald-500/50 text-[10px] font-semibold text-slate-200 hover:text-emerald-300 transition-colors"
+                    >
+                      {link.label} ↗
+                    </a>
+                  ))}
+              </div>
+            </div>
           </>
         )}
       </div>

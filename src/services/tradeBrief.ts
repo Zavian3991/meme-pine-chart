@@ -181,7 +181,18 @@ export function getResearchLinks(pair: TokenPair): ResearchLink[] {
     });
   }
 
+  const basedChain = chain === 'ethereum' ? 'eth' : chain;
   links.push(
+    {
+      id: 'basedbot',
+      label: 'BasedBot',
+      url: `https://basedbot.app/token/${encodeURIComponent(basedChain)}/${encodedAddr}`,
+    },
+    {
+      id: 'padre',
+      label: 'Padre',
+      url: `https://trade.padre.gg/trade/${encodeURIComponent(chain)}/${encodedAddr}`,
+    },
     {
       id: 'gmgn',
       label: 'GMGN',

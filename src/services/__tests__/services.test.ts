@@ -17,7 +17,7 @@ import {
   getResearchLinks,
 } from '../tradeBrief';
 import { fetchRugCheck, clearRugCheckCache } from '../rugCheck';
-import { runTokenBacktest, runWalkForwardAutoTune } from '../backtester';
+import { estimateLiquiditySlippagePct, runTokenBacktest, runWalkForwardAutoTune } from '../backtester';
 import { recalculateTradePlan, buildAutoTradePlan } from '../tradePlanner';
 import { computeMtfConfluence, clearMtfConfluenceCache } from '../mtfConfluence';
 import {
@@ -508,7 +508,8 @@ describe('fetchTokenSocialsAndFlow & generateTradeBrief', () => {
       expect(t.price).toBeGreaterThan(report.currentValue);
       expect(t.upsidePct).toBeGreaterThan(0);
     }
-    expect(report.rugCheck.supported).toBe(false);
+    // PEPE is on Ethereum, which is supported via GoPlus; offline fetch degrades to UNKNOWN
+    expect(report.rugCheck.supported).toBe(true);
     expect(report.rugCheck.status).toBe('UNKNOWN');
     expect(report.attention.score).toBeGreaterThanOrEqual(0);
     expect(report.attention.score).toBeLessThanOrEqual(100);
@@ -518,13 +519,38 @@ describe('fetchTokenSocialsAndFlow & generateTradeBrief', () => {
 
   it('fetchRugCheck handles non-Solana pairs, parses Solana reports, excludes LP from top10, and caches 120s', async () => {
     clearRugCheckCache();
-    const pepeEth = POPULAR_MEMECOINS[0];
+    const suiUnsupported = { ...POPULAR_MEMECOINS[0], chainId: 'sui' };
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
 
-    const nonSol = await fetchRugCheck(pepeEth);
-    expect(nonSol.supported).toBe(false);
-    expect(nonSol.status).toBe('UNKNOWN');
+    const unsupported = await fetchRugCheck(suiUnsupported);
+    expect(unsupported.supported).toBe(false);
+    expect(unsupported.status).toBe('UNKNOWN');
     expect(fetchSpy).not.toHaveBeenCalled();
+
+    // EVM GoPlus check on Ethereum
+    const pepeEth = POPULAR_MEMECOINS[0];
+    fetchSpy.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        result: {
+          [pepeEth.baseToken.address.toLowerCase()]: {
+            is_honeypot: '0',
+            buy_tax: '0',
+            sell_tax: '0',
+            is_mintable: '0',
+            is_proxy: '0',
+            owner_address: '0x0000000000000000000000000000000000000000',
+            holders: [{ address: '0x1', percent: '0.05', is_contract: 0 }],
+            lp_holders: [{ percent: '0.95', is_locked: 1 }],
+          },
+        },
+      }),
+    } as Response);
+    const evmSafe = await fetchRugCheck(pepeEth);
+    expect(evmSafe.supported).toBe(true);
+    expect(evmSafe.status).toBe('SAFE');
+    expect(evmSafe.lpLockedPct).toBeCloseTo(95, 1);
+    fetchSpy.mockClear();
 
     const wifSol = POPULAR_MEMECOINS[1];
     fetchSpy.mockResolvedValueOnce({
@@ -628,6 +654,8 @@ describe('fetchTokenSocialsAndFlow & generateTradeBrief', () => {
     expect(solLinks.map((l) => l.id)).toEqual([
       'x-search',
       'axiom',
+      'basedbot',
+      'padre',
       'gmgn',
       'fomo',
       'dexscreener',
@@ -639,6 +667,8 @@ describe('fetchTokenSocialsAndFlow & generateTradeBrief', () => {
     const ethLinks = getResearchLinks(POPULAR_MEMECOINS[0]);
     expect(ethLinks.map((l) => l.id)).toEqual([
       'x-search',
+      'basedbot',
+      'padre',
       'gmgn',
       'fomo',
       'dexscreener',
@@ -662,7 +692,9 @@ describe('runTokenBacktest', () => {
     expect(report.displayMode).toBe('mcap');
     expect(report.barCount).toBe(300);
     expect(report.config).toEqual({ startingCapital: 1000, feeRoundTripPct: 1.5 });
-    expect(report.strategies).toHaveLength(7);
+    expect(report.strategies).toHaveLength(10);
+    expect(estimateLiquiditySlippagePct(1000, 10000)).toBeGreaterThan(0);
+    expect(estimateLiquiditySlippagePct(1000, 50_000_000)).toBe(0);
     expect(report.winnerId).toBe(report.strategies[0].id);
 
     // Sorted descending by endBalance

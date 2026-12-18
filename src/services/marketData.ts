@@ -1042,6 +1042,7 @@ export interface LiveTickSubscriptionOptions {
   lastCandle: OHLCVCandle;
   isSimulated: boolean;
   onTick: (updatedCandle: OHLCVCandle, isNewBar: boolean) => void;
+  onBarRollover?: (bucketTime: number) => void;
   intervalMs?: number;
 }
 
@@ -1059,6 +1060,7 @@ export function subscribeLiveTick(options: LiveTickSubscriptionOptions): () => v
     timeframe,
     isSimulated,
     onTick,
+    onBarRollover,
     intervalMs = 1750,
   } = options;
 
@@ -1127,6 +1129,9 @@ export function subscribeLiveTick(options: LiveTickSubscriptionOptions): () => v
       };
       currentCandle = newCandle;
       onTick({ ...newCandle }, true);
+      if (!isSimulated && onBarRollover) {
+        onBarRollover(targetTime);
+      }
     } else {
       // Skip no-op intra-bar updates when neither price nor volume changed
       if (nextPrice === currentCandle.close && safeExtraVol === 0) {
