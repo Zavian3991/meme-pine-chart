@@ -161,7 +161,7 @@ export const CONFLUENCE_PRESETS: ConfluencePreset[] = [
   {
     id: 'patterns-div',
     name: 'Patterns + Div',
-    subtitle: 'Auto Chart Patterns v2 + Multi-Divergence (RSI+MFI+OBV)',
+    subtitle: 'Auto Chart Patterns v3 + Multi-Divergence (RSI+MFI+OBV)',
     indicators: [
       { indicatorId: 'auto-chart-patterns' },
       { indicatorId: 'multi-divergence-overlay' },

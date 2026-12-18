@@ -17,6 +17,7 @@ import {
   LIQUIDITY_SCENARIO_PATH_SCRIPT,
   VPVR_FIB_VOL_SNIPER_SCRIPT,
   CAMARILLA_VWAP_VPVR_SCRIPT,
+  AUTO_CHART_PATTERNS_SCRIPT,
 } from '../../data/communityIndicators';
 
 /**
@@ -1526,5 +1527,89 @@ alertcondition(mitigated_bear, 'Bearish OB Mitigated', 'bearish order block miti
     expect(res.errors).toEqual([]);
     expect(res.boxes.length).toBeGreaterThan(0);
     expect(elapsedMs).toBeLessThan(60);
+  });
+});
+/**
+ * Synthetic double-top sequence: peak 1 (bar 12) -> trough (bar 15) ->
+ * equal peak 2 (bar 21) -> high-volume neckline breakdown (bar 27) ->
+ * bearish retest (bar 28). Deterministic fixture for Auto Chart Patterns v3.
+ */
+function makeDoubleTopCandles(): OHLCVCandle[] {
+  const c: OHLCVCandle[] = [];
+  const t0 = 1710000000;
+  const push = (o: number, h: number, l: number, cl: number, v = 1000) =>
+    c.push({ time: t0 + c.length * 900, open: o, high: h, low: l, close: cl, volume: v });
+  let px = 100;
+  for (let i = 0; i < 12; i++) {
+    const o = px;
+    const cl = px + 1.4;
+    push(o, cl + 0.5, o - 0.4, cl);
+    px = cl;
+  }
+  push(117, 130.5, 116.5, 127, 1500);
+  push(127, 128, 121, 122);
+  push(122, 123, 114.5, 115);
+  push(115, 116, 110.5, 112);
+  push(112, 116, 111, 115);
+  push(115, 119, 114, 118);
+  push(118, 124, 117, 123);
+  push(123, 127, 122, 126);
+  push(126, 129, 125, 128);
+  push(128, 130.2, 127, 129.5, 1500);
+  push(129.5, 130.0, 125, 126);
+  push(126, 127, 121, 122);
+  push(122, 123, 117, 118);
+  push(118, 119, 113.5, 114);
+  push(114, 115, 111.8, 112.5);
+  push(112.5, 113, 109.5, 110, 4000);
+  push(110.2, 111.0, 108, 109);
+  push(109, 110, 105, 106);
+  push(106, 107, 100, 101);
+  push(101, 102, 97, 98);
+  push(98, 99, 94, 95);
+  return c;
+}
+
+describe('Auto Chart Patterns v3 [Market Structure]', () => {
+  it('detects a synthetic double top, flips to CONFIRMED on breakdown, and tracks break + retest', () => {
+    const res = executePineScript(AUTO_CHART_PATTERNS_SCRIPT, makeDoubleTopCandles(), {});
+    expect(res.errors).toEqual([]);
+    expect(res.boxes.some((b) => (b.text ?? '').startsWith('DOUBLE TOP'))).toBe(true);
+    expect(res.boxes.some((b) => (b.text ?? '').includes('DOUBLE TOP · CONFIRMED ▼'))).toBe(true);
+    expect(res.markers.some((m) => m.text === 'BREAK ▼')).toBe(true);
+    expect(res.markers.some((m) => m.text === 'RETEST ▼')).toBe(true);
+    // Measured-move targets are attached once the pattern is confirmed
+    expect(res.boxes.some((b) => (b.text ?? '').startsWith('TP -'))).toBe(true);
+    expect(res.boxes.some((b) => (b.text ?? '').startsWith('SL -'))).toBe(true);
+    expect(res.lines.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('draws patterns on historical bars (not only the last bar) and respects maxBoxes', () => {
+    const candles = makeSyntheticMemecoinCandles(400);
+    const lastBar = candles.length - 1;
+    const res = executePineScript(AUTO_CHART_PATTERNS_SCRIPT, candles, { maxBoxes: 12 });
+    expect(res.errors).toEqual([]);
+    expect(res.boxes.length).toBeGreaterThan(1);
+    expect(res.boxes.length).toBeLessThanOrEqual(12);
+    // At least one pattern label was anchored on an earlier bar than the last bar
+    expect(res.boxes.some((b) => b.right < lastBar - 10)).toBe(true);
+    expect(res.lines.some((l) => l.x2 < lastBar - 5)).toBe(true);
+  });
+
+  it('supports mark-closed confirmation input and A-grade-only filtering without errors', () => {
+    const candles = makeSyntheticMemecoinCandles(300);
+    const res = executePineScript(AUTO_CHART_PATTERNS_SCRIPT, candles, {
+      confirmClose: true,
+      showOnlyA: true,
+      maxBoxes: 20,
+    });
+    expect(res.errors).toEqual([]);
+    for (const b of res.boxes) {
+      const t = b.text ?? '';
+      if (t.includes(' [')) {
+        // Every pattern label drawn under showOnlyA must carry the [A] grade
+        expect(t).toContain('[A]');
+      }
+    }
   });
 });
