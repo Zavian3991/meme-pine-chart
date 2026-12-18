@@ -2739,6 +2739,251 @@ alertcondition(sigR4Break, title = "Camarilla R4 Breakout", message = "Camarilla
 alertcondition(sigS4Stop, title = "Camarilla S4 Stop", message = "Camarilla S4 Breakdown Stop")
 `;
 
+
+export const AUTO_CHART_PATTERNS_SCRIPT = `//@version=5
+indicator(title="Auto Chart Patterns [Market Structure]", shorttitle="Patterns", overlay=true)
+
+sensitivity = input.string("Normal", title="Sensitivity", options=["Strict", "Normal", "Loose"])
+showWedges = input.bool(true, title="Show Falling / Rising Wedges")
+showDouble = input.bool(true, title="Show Double Top / Bottom")
+showTriangles = input.bool(true, title="Show Triangles")
+showFlags = input.bool(true, title="Show Bull / Bear Flags")
+requireVol = input.bool(true, title="Volume Confirm Breakout")
+showTargets = input.bool(true, title="Show Measured-Move TP / SL")
+vpvrConfluence = input.bool(false, title="VPVR Shelf Confluence Only")
+maxLookback = input.int(120, title="Pattern Lookback Bars", minval=40, maxval=300, step=10)
+
+// Sensitivity presets
+int pLen = sensitivity == "Strict" ? 5 : sensitivity == "Loose" ? 2 : 3
+float tolPct = sensitivity == "Strict" ? 0.020 : sensitivity == "Loose" ? 0.048 : 0.032
+float volMult = sensitivity == "Strict" ? 1.35 : sensitivity == "Loose" ? 1.00 : 1.15
+float flagMin = sensitivity == "Strict" ? 0.14 : sensitivity == "Loose" ? 0.07 : 0.10
+
+// Trend & volume baselines for confidence grading
+emaFast = ta.ema(close, 20)
+emaSlow = ta.ema(close, 60)
+avgVol20 = ta.sma(volume, 20)
+atr14 = ta.atr(14)
+
+// Persistent pivot arrays (capped to last 12 pivots for speed)
+var phPrice = array.new_float(0)
+var phBar   = array.new_float(0)
+var phVol   = array.new_float(0)
+var plPrice = array.new_float(0)
+var plBar   = array.new_float(0)
+var plVol   = array.new_float(0)
+
+float ph = ta.pivothigh(high, pLen, pLen)
+float pl = ta.pivotlow(low, pLen, pLen)
+
+if not na(ph)
+    array.push(phPrice, ph)
+    array.push(phBar, bar_index - pLen)
+    array.push(phVol, nz(volume[pLen], 0.0))
+    if array.size(phPrice) > 12
+        array.shift(phPrice)
+        array.shift(phBar)
+        array.shift(phVol)
+
+if not na(pl)
+    array.push(plPrice, pl)
+    array.push(plBar, bar_index - pLen)
+    array.push(plVol, nz(volume[pLen], 0.0))
+    if array.size(plPrice) > 12
+        array.shift(plPrice)
+        array.shift(plBar)
+        array.shift(plVol)
+
+// Causal breakout markers on historical bars
+bool sigBullBreak = false
+bool sigBearBreak = false
+float volRatio = avgVol20 > 0 ? volume / avgVol20 : 1.0
+bool volOk = not requireVol or volRatio >= volMult
+
+if array.size(phPrice) >= 2 and array.size(plPrice) >= 2
+    int nH = array.size(phPrice)
+    int nL = array.size(plPrice)
+    float h1 = array.get(phPrice, nH - 2)
+    float h2 = array.get(phPrice, nH - 1)
+    float l1 = array.get(plPrice, nL - 2)
+    float l2 = array.get(plPrice, nL - 1)
+    bool fallingWedgeZone = h2 < h1 and l2 < l1 and (h1 - l1) > (h2 - l2)
+    bool risingWedgeZone  = h2 > h1 and l2 > l1 and (h1 - l1) > (h2 - l2)
+    if showWedges and fallingWedgeZone and close > h2 and nz(close[1], close) <= h2 and volOk
+        sigBullBreak := true
+    if showWedges and risingWedgeZone and close < l2 and nz(close[1], close) >= l2 and volOk
+        sigBearBreak := true
+
+plotshape(sigBullBreak, title="Wedge Breakout", text="WEDGE ▲", style=shape.triangleup, location=location.belowbar, color=#10b981, textcolor=color.white, size=size.small)
+plotshape(sigBearBreak, title="Wedge Breakdown", text="WEDGE ▼", style=shape.triangledown, location=location.abovebar, color=#f43f5e, textcolor=color.white, size=size.small)
+
+// Full geometric pattern recognition + drawing on barstate.islast
+if barstate.islast
+    int htfDir = emaFast > emaSlow ? 1 : emaFast < emaSlow ? -1 : 0
+    int minBar = math.max(0, bar_index - maxLookback)
+    float safeAtr = nz(atr14, close * 0.02)
+
+    // Lightweight 60-bin VPVR shelf check
+    bool hasVpvr = false
+    int vpRows = 60
+    int effLb = math.min(maxLookback, bar_index + 1)
+    float vpLo = low
+    float vpHi = high
+    float vpStep = 0.0
+    vpHist = array.new_float(vpRows, 0.0)
+    float vpMax = 0.0
+    if effLb >= 12
+        for k = 1 to effLb - 1
+            if low[k] < vpLo
+                vpLo := low[k]
+            if high[k] > vpHi
+                vpHi := high[k]
+        if vpHi > vpLo
+            vpStep := (vpHi - vpLo) / vpRows
+            for k = 0 to effLb - 1
+                float bv = nz(volume[k], 0.0)
+                if bv > 0
+                    int r = math.max(0, math.min(vpRows - 1, int(math.floor((close[k] - vpLo) / vpStep))))
+                    array.set(vpHist, r, array.get(vpHist, r) + bv)
+            vpMax := array.max(vpHist)
+            hasVpvr := vpMax > 0
+
+    // 1. Falling / Rising Wedges & Triangles
+    int nH = array.size(phPrice)
+    int nL = array.size(plPrice)
+    if (showWedges or showTriangles) and nH >= 2 and nL >= 2
+        float h1 = array.get(phPrice, nH - 2)
+        float h2 = array.get(phPrice, nH - 1)
+        float hb1 = array.get(phBar, nH - 2)
+        float hb2 = array.get(phBar, nH - 1)
+        float l1 = array.get(plPrice, nL - 2)
+        float l2 = array.get(plPrice, nL - 1)
+        float lb1 = array.get(plBar, nL - 2)
+        float lb2 = array.get(plBar, nL - 1)
+
+        if hb1 >= minBar and lb1 >= minBar and hb2 > hb1 and lb2 > lb1
+            float slopeH = (h2 - h1) / (hb2 - hb1)
+            float slopeL = (l2 - l1) / (lb2 - lb1)
+            float span = math.max(hb2, lb2) - math.min(hb1, lb1)
+            float normH = (slopeH * span) / math.max(close, 0.00000001)
+            float normL = (slopeL * span) / math.max(close, 0.00000001)
+            float startX = math.min(hb1, lb1)
+            float endX = bar_index
+            float hAtEnd = h1 + slopeH * (endX - hb1)
+            float lAtEnd = l1 + slopeL * (endX - lb1)
+            float wStart = math.max(h1 - l1, 0.0)
+            float wEnd = hAtEnd - lAtEnd
+
+            string patName = ""
+            int dir = 0
+            if showWedges and normH < -0.025 and normL < -0.008 and normH < normL and wEnd < wStart
+                patName := "FALLING WEDGE"
+                dir := 1
+            else if showWedges and normH > 0.008 and normL > 0.025 and normL > normH and wEnd < wStart
+                patName := "RISING WEDGE"
+                dir := -1
+            else if showTriangles and math.abs(normH) <= 0.022 and normL > 0.020
+                patName := "ASC TRIANGLE"
+                dir := 1
+            else if showTriangles and math.abs(normL) <= 0.022 and normH < -0.020
+                patName := "DESC TRIANGLE"
+                dir := -1
+            else if showTriangles and normH < -0.020 and normL > 0.020
+                patName := "SYM TRIANGLE"
+                dir := 0
+
+            if patName != ""
+                bool nearHvn = false
+                if hasVpvr and vpStep > 0
+                    float checkPx = dir < 0 ? hAtEnd : lAtEnd
+                    int br = math.max(0, math.min(vpRows - 1, int(math.floor((checkPx - vpLo) / vpStep))))
+                    if array.get(vpHist, br) >= vpMax * 0.50
+                        nearHvn := true
+
+                if not vpvrConfluence or nearHvn
+                    bool brokenUp = close > hAtEnd and volOk
+                    bool brokenDn = close < lAtEnd and volOk
+                    string stTxt = brokenUp ? "BREAKOUT ▲" : brokenDn ? "BREAKDOWN ▼" : "FORMING"
+                    if brokenUp
+                        dir := 1
+                    else if brokenDn
+                        dir := -1
+                    int score = 48 + (volOk ? 14 : 0) + (nearHvn ? 16 : 0) + ((dir == 1 and htfDir == 1) or (dir == -1 and htfDir == -1) ? 14 : 4)
+                    string grade = score >= 76 ? "A" : score >= 56 ? "B" : "C"
+                    color pCol = dir > 0 ? #10b981 : dir < 0 ? #f43f5e : #38bdf8
+                    bool isForming = stTxt == "FORMING"
+                    line.new(int(hb1), h1, int(endX), hAtEnd, color=pCol, width=isForming ? 1 : 2, style=isForming ? line.style_dashed : line.style_solid)
+                    line.new(int(lb1), l1, int(endX), lAtEnd, color=pCol, width=isForming ? 1 : 2, style=isForming ? line.style_dashed : line.style_solid)
+                    box.new(int(startX), math.max(h1, hAtEnd) + safeAtr * 1.1, int(math.min(endX, startX + 26)), math.max(h1, hAtEnd) + safeAtr * 0.25, bgcolor=color.new(pCol, 82), border_color=pCol, border_width=1, text=patName + " · " + stTxt + " [" + grade + "]", text_color=pCol)
+                    if showTargets and wStart > 0
+                        float tpPx = dir < 0 ? math.max(close - wStart, close * 0.05) : close + wStart
+                        float slPx = dir < 0 ? h2 * 1.01 : l2 * 0.99
+                        line.new(int(endX), tpPx, int(endX + 14), tpPx, color=#34d399, width=1, style=line.style_dashed)
+                        line.new(int(endX), slPx, int(endX + 14), slPx, color=#fb7185, width=1, style=line.style_dashed)
+                        box.new(int(endX + 14), tpPx + safeAtr * 0.35, int(endX + 24), tpPx - safeAtr * 0.35, bgcolor=color.new(#10b981, 85), border_color=#10b981, text="TP", text_color=#34d399)
+                        box.new(int(endX + 14), slPx + safeAtr * 0.35, int(endX + 24), slPx - safeAtr * 0.35, bgcolor=color.new(#f43f5e, 85), border_color=#f43f5e, text="SL", text_color=#fb7185)
+
+    // 2. Double Top / Double Bottom
+    if showDouble and nH >= 2 and nL >= 2
+        float dt1 = array.get(phPrice, nH - 2)
+        float dt2 = array.get(phPrice, nH - 1)
+        float dtb1 = array.get(phBar, nH - 2)
+        float dtb2 = array.get(phBar, nH - 1)
+        float dtDiff = math.abs(dt1 - dt2) / math.max(dt1, dt2)
+        if dtb1 >= minBar and dtb2 - dtb1 >= 5 and dtDiff <= tolPct
+            float neckTop = array.get(plPrice, nL - 1)
+            float avgTop = (dt1 + dt2) / 2.0
+            float hTop = avgTop - neckTop
+            if hTop > 0 and hTop / math.max(neckTop, 0.00000001) >= 0.03
+                bool confDT = close < neckTop and volOk
+                string stDT = confDT ? "CONFIRMED ▼" : "FORMING"
+                int scDT = 50 + (confDT ? 16 : 0) + (htfDir == -1 ? 12 : 0) + (dtDiff <= tolPct * 0.5 ? 12 : 4)
+                string grDT = scDT >= 76 ? "A" : scDT >= 56 ? "B" : "C"
+                line.new(int(dtb1), dt1, int(dtb2), dt2, color=#f43f5e, width=confDT ? 2 : 1, style=confDT ? line.style_solid : line.style_dashed)
+                line.new(int(dtb1), neckTop, int(bar_index), neckTop, color=#f43f5e, width=1, style=line.style_dashed)
+                box.new(int(dtb1), avgTop + safeAtr * 1.1, int(dtb2), avgTop + safeAtr * 0.25, bgcolor=color.new(#f43f5e, 82), border_color=#f43f5e, border_width=1, text="DOUBLE TOP · " + stDT + " [" + grDT + "]", text_color=#fda4af)
+
+        float db1 = array.get(plPrice, nL - 2)
+        float db2 = array.get(plPrice, nL - 1)
+        float dbb1 = array.get(plBar, nL - 2)
+        float dbb2 = array.get(plBar, nL - 1)
+        float dbDiff = math.abs(db1 - db2) / math.max(db1, db2)
+        if dbb1 >= minBar and dbb2 - dbb1 >= 5 and dbDiff <= tolPct
+            float neckBot = array.get(phPrice, nH - 1)
+            float avgBot = (db1 + db2) / 2.0
+            float hBot = neckBot - avgBot
+            if hBot > 0 and hBot / math.max(neckBot, 0.00000001) >= 0.03
+                bool confDB = close > neckBot and volOk
+                string stDB = confDB ? "CONFIRMED ▲" : "FORMING"
+                int scDB = 50 + (confDB ? 16 : 0) + (htfDir == 1 ? 12 : 0) + (dbDiff <= tolPct * 0.5 ? 12 : 4)
+                string grDB = scDB >= 76 ? "A" : scDB >= 56 ? "B" : "C"
+                line.new(int(dbb1), db1, int(dbb2), db2, color=#10b981, width=confDB ? 2 : 1, style=confDB ? line.style_solid : line.style_dashed)
+                line.new(int(dbb1), neckBot, int(bar_index), neckBot, color=#10b981, width=1, style=line.style_dashed)
+                box.new(int(dbb1), avgBot - safeAtr * 0.25, int(dbb2), avgBot - safeAtr * 1.1, bgcolor=color.new(#10b981, 82), border_color=#10b981, border_width=1, text="DOUBLE BOT · " + stDB + " [" + grDB + "]", text_color=#6ee7b7)
+
+    // 3. Bull / Bear Flag (sharp 8-bar pole + tight 12-bar pullback)
+    if showFlags and bar_index > 28
+        float poleStartPx = nz(close[20], close)
+        float poleEndPx = nz(close[12], close)
+        float poleMove = (poleEndPx - poleStartPx) / math.max(poleStartPx, 0.00000001)
+        float flagHi = ta.highest(high, 12)
+        float flagLo = ta.lowest(low, 12)
+        float flagRange = (flagHi - flagLo) / math.max(poleEndPx, 0.00000001)
+        if poleMove >= flagMin and flagRange <= math.abs(poleMove) * 0.75
+            line.new(bar_index - 20, poleStartPx, bar_index - 12, poleEndPx, color=#10b981, width=2, style=line.style_solid)
+            line.new(bar_index - 12, flagHi, bar_index, flagHi * 0.992, color=#10b981, width=1, style=line.style_dashed)
+            line.new(bar_index - 12, flagLo, bar_index, flagLo * 0.992, color=#10b981, width=1, style=line.style_dashed)
+            box.new(bar_index - 12, flagHi + safeAtr * 0.9, bar_index, flagHi + safeAtr * 0.15, bgcolor=color.new(#10b981, 82), border_color=#10b981, text="BULL FLAG [B]", text_color=#6ee7b7)
+        else if poleMove <= -flagMin and flagRange <= math.abs(poleMove) * 0.75
+            line.new(bar_index - 20, poleStartPx, bar_index - 12, poleEndPx, color=#f43f5e, width=2, style=line.style_solid)
+            line.new(bar_index - 12, flagHi, bar_index, flagHi * 1.008, color=#f43f5e, width=1, style=line.style_dashed)
+            line.new(bar_index - 12, flagLo, bar_index, flagLo * 1.008, color=#f43f5e, width=1, style=line.style_dashed)
+            box.new(bar_index - 12, flagLo - safeAtr * 0.15, bar_index, flagLo - safeAtr * 0.9, bgcolor=color.new(#f43f5e, 82), border_color=#f43f5e, text="BEAR FLAG [B]", text_color=#fda4af)
+
+alertcondition(sigBullBreak, title="Pattern Breakout", message="Bullish Chart Pattern Breakout")
+alertcondition(sigBearBreak, title="Pattern Breakdown", message="Bearish Chart Pattern Breakdown")
+`;
+
 export const COMMUNITY_INDICATORS: SavedIndicator[] = [
   {
     id: 'ut-bot-alerts',
@@ -2960,6 +3205,19 @@ export const COMMUNITY_INDICATORS: SavedIndicator[] = [
     sourceCode: CAMARILLA_VWAP_VPVR_SCRIPT,
     isBuiltIn: true,
     createdAt: 1700000017000,
+  },
+  {
+    id: 'auto-chart-patterns',
+    name: 'Auto Chart Patterns [Market Structure]',
+    shortName: 'Patterns',
+    author: 'MemePine Community',
+    description:
+      'Automatic chart pattern recognition (falling/rising wedges, double tops/bottoms, triangles, bull/bear flags) with Strict/Normal/Loose sensitivity, volume-confirmed breakouts, measured-move TP/SL targets, VPVR shelf confluence, and A/B/C confidence grades.',
+    category: 'Market Structure',
+    overlay: true,
+    sourceCode: AUTO_CHART_PATTERNS_SCRIPT,
+    isBuiltIn: true,
+    createdAt: 1700000018000,
   },
 ];
 

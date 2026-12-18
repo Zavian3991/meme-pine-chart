@@ -403,9 +403,9 @@ plot(cv, title="CumVol")
   });
 });
 
-describe('Built-in Community Indicators Catalog (All 17)', () => {
-  it('contains all 17 curated community indicators', () => {
-    expect(COMMUNITY_INDICATORS).toHaveLength(17);
+describe('Built-in Community Indicators Catalog (All 18)', () => {
+  it('contains all 18 curated community indicators', () => {
+    expect(COMMUNITY_INDICATORS).toHaveLength(18);
   });
 
   for (const ind of COMMUNITY_INDICATORS) {
