@@ -1,0 +1,19 @@
+{
+  "name": "MemePine Chart",
+  "short_name": "MemePine",
+  "description": "Memecoin Charting & Pine Script Studio",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b0e14",
+  "theme_color": "#0b0e14",
+  "start_url": "/",
+  "scope": "/",
+  "icons": [
+    {
+      "src": "/memepine-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
